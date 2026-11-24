@@ -107,3 +107,29 @@ test('push subscription validates endpoints, protects VAPID secrets and unsubscr
  assert.equal(app.locals.store.read().employees[0].pushSubscriptions.length,1);
  await request('/api/logout',{},cookie);assert.equal(app.locals.store.read().employees[0].pushSubscriptions.length,0);
 });
+
+test('permanent deletion removes an archived employee and personal records while retaining completed orders', () => {
+  const state = seed();
+  const [chef, kitchen, driver] = state.employees;
+  const remove = {type:'deleteEmployee', id:driver.id};
+  assert.throws(() => action(state, kitchen, remove), /authorized/);
+  assert.throws(() => action(state, chef, {...remove,id:chef.id}), /eigenen/);
+  assert.throws(() => action(state, chef, remove), /laufende/);
+  action(state, driver, {type:'clockOut'});
+  action(state, chef, {type:'archiveEmployee',id:driver.id});
+  for (const key of ['shiftRequests','handoffs','salaryPayments','driverFuel']) {
+    state[key].push({id:key, employeeId:driver.id});
+  }
+  const order = state.orders.find(o => o.employeeId === driver.id);
+  const amount = order.amount;
+  action(state, chef, remove);
+  assert.equal(state.employees.some(e => e.id === driver.id), false);
+  for (const key of ['schedule','shifts','shiftRequests','handoffs','salaryPayments','driverFuel']) {
+    assert.equal(state[key].some(row => row.employeeId === driver.id), false, key);
+  }
+  assert.equal(state.orders.find(o => o.id === order.id).amount, amount);
+  assert.equal(order.status, 'delivered');
+  assert.equal(order.employeeId, null);
+  assert.equal(order.shiftId, null);
+  assert.ok(state.shifts.some(row => row.employeeId === kitchen.id));
+});

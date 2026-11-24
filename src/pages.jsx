@@ -236,7 +236,7 @@ export function Management({ user, data, page, act, notify, onAccess }) {
           <label>Mitarbeiter suchen<input type="search" value={teamSearch} onChange={e=>setTeamSearch(e.target.value)} placeholder="Name oder Telefon" /></label>
           <label>Rolle <select aria-label="Teamrolle" value={teamRole} onChange={e => setTeamRole(e.target.value)}>
             <option value="all">Alle Mitarbeiter</option><option value="archived">Entfernte Mitarbeiter</option>
-            {Object.entries(roleName).map(([role, label]) => <option key={role} value={role}>{label} ({data.employees.filter(e => e.role === role).length})</option>)}
+            {Object.entries(roleName).map(([role, label]) => <option key={role} value={role}>{label} ({data.employees.filter(e => !e.archived && e.role === role).length})</option>)}
           </select></label>
           <button className="primary" onClick={openNew}>
             <Plus size={17} />
@@ -324,7 +324,15 @@ export function Management({ user, data, page, act, notify, onAccess }) {
                 <button className="text-button" disabled={e.id===user.id} onClick={()=>{
                   if(e.archived)act('restoreEmployee',{id:e.id}).catch(()=>{});
                   else if(confirm(e.name+' aus dem aktiven Team entfernen? Abrechnungen bleiben erhalten.'))act('archiveEmployee',{id:e.id}).catch(()=>{});
-                }}>{e.archived ? 'Wiederherstellen' : 'Mitarbeiter entfernen'}</button>
+                }}>{e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
+                <button className="text-button" disabled={e.id===user.id} onClick={async ()=>{
+                  if (!confirm(e.name+' endgültig löschen? Konto, Dienstplan, Arbeitszeiten, Zeitkorrekturen, Tankbuch, Bargeldübergaben und Gehaltszahlungen werden gelöscht. Dadurch ändern sich frühere Personalabrechnungen. Bestellungen bleiben ohne Mitarbeiterzuordnung erhalten.')) return;
+                  try {
+                    await act('deleteEmployee',{id:e.id});
+                    if (editing?.id===e.id) { setEditing(null); setShow(false); }
+                    if (accessTarget?.id===e.id) setAccessTarget(null);
+                  } catch { /* act displays the server error */ }
+                }}>Endgültig löschen</button>
               </div>,
             ])}
           />

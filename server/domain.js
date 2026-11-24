@@ -303,13 +303,38 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       result={...result,attachment:undefined,hasAttachment:!!attachment};
       break;
     }
-    case 'archiveEmployee': {
+    case 'archiveEmployee':
+    case 'deleteEmployee': {
       requireRole(user,'chef');
       const e=lookup(s.employees,p.id);
       if(e.id===user.id) fail('Du kannst deinen eigenen Zugang nicht entfernen.');
       if(s.shifts.some(x=>x.employeeId===e.id && !x.end) || s.orders.some(x=>x.employeeId===e.id && x.status==='open')) fail('Bitte zuerst die laufende Schicht und offene Lieferungen abschließen.',409);
       if(e.role==='chef' && e.active && s.employees.filter(x=>x.role==='chef' && x.active).length<=1) fail('Mindestens ein aktiver Chef muss erhalten bleiben.');
-      e.active=false;e.archived=true;delete e.passkeys;delete e.pushSubscriptions;
+      if (p.type === 'archiveEmployee') {
+        e.active=false;e.archived=true;delete e.passkeys;delete e.pushSubscriptions;
+        break;
+      }
+      s.employees = s.employees.filter(employee => employee.id !== e.id);
+      for (const key of ['shifts', 'schedule', 'shiftRequests', 'handoffs', 'salaryPayments', 'driverFuel']) {
+        s[key] = (s[key] || []).filter(row => row.employeeId !== e.id);
+      }
+      for (const order of s.orders) {
+        if (order.employeeId === e.id) {
+          order.employeeId = null;
+          order.shiftId = null;
+        }
+        for (const field of ['assignedBy', 'reviewedBy', 'cancelledBy']) {
+          if (order[field] === e.id) delete order[field];
+        }
+      }
+      for (const [rows, field] of [[s.salaryPayments, 'recordedBy'], [s.handoffs, 'confirmedBy'], [s.shiftRequests, 'reviewedBy']]) {
+        for (const row of rows) if (row[field] === e.id) delete row[field];
+      }
+      for (const row of s.audit) {
+        for (const field of ['employeeId', 'previousEmployeeId', 'performedBy', 'targetId']) {
+          if (row[field] === e.id) row[field] = null;
+        }
+      }
       break;
     }
     case 'restoreEmployee':
@@ -823,7 +848,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
     id: randomUUID(),
     type: p.type,
     employeeId: user.id,
-    targetId: result?.id || p.id || null,
+    targetId: p.type === "deleteEmployee" ? null : result?.id || p.id || null,
     createdAt: now,
     demo: false,
   });

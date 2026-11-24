@@ -87,6 +87,7 @@ Employees optionally have `phone` (up to 40 characters). Orders optionally have 
 | addTask | `text,visibility?:'team'|'chef'` | Kitchen/chef; only chefs may create chef-only tasks |
 | toggleTask | `id` | Kitchen/chef |
 | saveEmployee | `id?,name,role,pin?,hourlyRate,effectiveDate?` | Chef; PIN required when creating; effective date defaults to Munich today; keeps last active chef |
+| deleteEmployee | `id` | Chef only. Permanently removes the employee and their time, schedule, fuel and payroll records. Retains orders without the employee assignment. Blocks self-deletion, active shifts and open deliveries. |
 | deactivateEmployee | `id` | Chef; not self, not with open orders/active shift |
 | saveZone | `id?,postalCode,name,fee,effectiveDate?` | Chef; unique five-digit postal code; effective date defaults to today |
 | saveSchedule | `employeeId,date,start,end` | Chef; upserts one shift per employee/date; overnight permitted |
