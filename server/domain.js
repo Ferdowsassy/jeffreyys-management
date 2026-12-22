@@ -5,6 +5,7 @@ import { safeEmployee, hashPin, seed } from "./store.js";
 import {absenceNames} from '../shared/schedule.js';
 import {monthlyPayroll} from '../shared/accounting.js';
 import {berlinDate} from '../shared/daily-stats.js';
+import {COMMISSION_PLATFORMS, PLATFORM_IDS, commissionSettings, inferPlatform} from '../shared/platforms.js';
 export const cents = (value) => Math.round(value * 100);
 const euros = (value) => Math.round(value) / 100;
 export function fail(message, status = 400) {
@@ -76,6 +77,24 @@ const lookup = (list, id) => {
   if (!item) fail("Record not found", 404);
   return item;
 };
+const requirePlatform = (value) => {
+  if (!PLATFORM_IDS.has(value)) fail("Ungültige Plattform.");
+  return value;
+};
+const parseCommissions = (value, previous) => {
+  const next = commissionSettings({platformCommissions: previous});
+  if (value === undefined) return next;
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("Ungültige Provisionen.");
+  for (const platform of COMMISSION_PLATFORMS) {
+    if (value[platform.id] === undefined) continue;
+    const row = value[platform.id] || {};
+    next[platform.id] = {
+      percent: number(row.percent === undefined ? next[platform.id].percent : row.percent, "Provision", 0, 100),
+      perOrder: money(row.perOrder === undefined ? next[platform.id].perOrder : row.perOrder, "Provision pro Bestellung"),
+    };
+  }
+  return next;
+};
 const rate = (history, date, key, fallback) =>
   [...history]
     .filter((x) => x.effectiveDate <= date)
@@ -123,9 +142,11 @@ export function filterState(state, user) {
   s.shiftRequests = (s.shiftRequests || []).filter(r => user.role === "chef" || r.employeeId === user.id);
   s.expenses = (s.expenses || []).map(({attachment,...expense})=>({...expense,hasAttachment:!!attachment}));
   s.salaryPayments = s.salaryPayments || [];
+  s.platformDays = s.platformDays || [];
   if (user.role === "chef") return s;
   s.audit = [];
   s.expenses = [];
+  s.platformDays = [];
   s.salaryPayments = s.salaryPayments.filter(p=>p.employeeId===user.id);
   s.settings = { longShiftHours: s.settings.longShiftHours, store:s.settings.store, routingConfigured:s.settings.routingConfigured, receiptMapsConfigured:s.settings.receiptMapsConfigured };
   if (user.role === "driver") {
@@ -403,6 +424,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       Object.assign(result, {address:optionalText(p.address ?? result.address ?? '', 'Adresse'), postalCode,
         city:optionalText(p.city ?? result.city ?? '', 'Ort', 100), deliveryFee,
         amount:money(p.amount, 'Betrag'), payment:p.payment,
+        platform: p.platform === undefined ? inferPlatform(result) : requirePlatform(p.platform),
         tipOnline:money(p.tipOnline ?? result.tipOnline ?? 0, 'Online-Trinkgeld'),
         tipCash:money(p.tipCash ?? result.tipCash ?? 0, 'Bar-Trinkgeld'), reviewIssues:[], status:result.employeeId ? 'open' : 'available', reviewedAt:now, reviewedBy:user.id});
       break;
@@ -452,9 +474,37 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
         tipCash: driver.role === "driver" ? money(p.tipCash ?? 0, "Bar-Trinkgeld") : 0,
         items: orderItems(p.items),
         noAddress,
+        platform: p.platform === undefined || p.platform === '' ? inferPlatform({...p, noAddress}) : requirePlatform(p.platform),
         demo: false,
       };
       s.orders.push(result);
+      break;
+    }
+    case "saveOrderPlatform": {
+      requireRole(user, "chef");
+      result = lookup(s.orders, p.id);
+      result.platform = requirePlatform(p.platform);
+      break;
+    }
+    case "savePlatformRevenue": {
+      requireRole(user, "chef");
+      const date = day(p.date);
+      if (date > today()) fail("Umsätze dürfen nicht in der Zukunft liegen.");
+      const platform = requirePlatform(p.platform);
+      const orderCount = number(p.orderCount, "Bestellungen", 0, 100000);
+      if (!Number.isInteger(orderCount)) fail("Bestellungen müssen eine ganze Zahl sein.");
+      s.platformDays ??= [];
+      const existing = s.platformDays.find(row => row.date === date && row.platform === platform);
+      result = {id: existing?.id || id, date, platform, revenue: money(p.revenue, "Umsatz"), orderCount, updatedAt: now, demo: false};
+      if (existing) Object.assign(existing, result);
+      else s.platformDays.push(result);
+      break;
+    }
+    case "deletePlatformRevenue": {
+      requireRole(user, "chef");
+      s.platformDays ??= [];
+      lookup(s.platformDays, p.id);
+      s.platformDays = s.platformDays.filter(row => row.id !== p.id);
       break;
     }
     case "saveOrderTips": {
@@ -728,6 +778,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
         flatFee: money(p.flatFee === undefined ? (s.settings.flatFee ?? 0) : p.flatFee, "flat fee"),
         fixedCosts: money(p.fixedCosts === undefined ? s.settings.fixedCosts : p.fixedCosts, "fixed costs"),
         longShiftHours: number(p.longShiftHours === undefined ? s.settings.longShiftHours : p.longShiftHours, "long shift threshold", 1, 24),
+        platformCommissions: parseCommissions(p.platformCommissions, s.settings.platformCommissions),
         demo: false,
       };
       break;

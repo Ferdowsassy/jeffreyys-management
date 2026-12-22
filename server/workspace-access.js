@@ -13,7 +13,7 @@ export function mountPasskeys(app,{store,origin,production,signIn}) {
     if(!req.user)fail('Bitte zuerst mit PIN anmelden.',401);limit(req);
     if(!checkPin(String(req.body?.pin || ''),req.user.pinHash))fail('PIN stimmt nicht.',401);
     const {rpID}=context(req);
-    const options=await generateRegistrationOptions({rpName:'Jeffreyys',rpID,userName:req.user.id,userDisplayName:req.user.name,userID:Buffer.from(req.user.id),attestationType:'none',excludeCredentials:(req.user.passkeys || []).map(p=>({id:p.id})),authenticatorSelection:{residentKey:'preferred',userVerification:'required',authenticatorAttachment:'platform'}});
+    const options=await generateRegistrationOptions({rpName:"Jeffrey's App",rpID,userName:req.user.id,userDisplayName:req.user.name,userID:Buffer.from(req.user.id),attestationType:'none',excludeCredentials:(req.user.passkeys || []).map(p=>({id:p.id})),authenticatorSelection:{residentKey:'preferred',userVerification:'required',authenticatorAttachment:'platform'}});
     const challengeId=randomUUID();challenges.set(challengeId,{kind:'register',id:req.user.id,token:req.token,challenge:options.challenge,expires:Date.now()+300000});res.json({challengeId,options});
   }catch(e){next(e);}});
   app.post('/api/passkeys/register/verify',async(req,res,next)=>{try{
@@ -57,7 +57,7 @@ export function mountNotifications(app,{store}) {
     const recipients=s.employees.filter(e=>e.active && (roles.includes(e.role)||ids.includes(e.id)));
     const expired=[];
     await Promise.allSettled(recipients.flatMap(e=>(e.pushSubscriptions || []).map(async sub=>{
-      try{await webpush.sendNotification(sub,JSON.stringify({title:'Jeffreyys',body:message}),{TTL:300,timeout:5000,vapidDetails:{subject:process.env.VAPID_SUBJECT || 'https://jeffreys-burger.app',...keys}});}catch(error){if([404,410].includes(error.statusCode))expired.push({id:e.id,endpoint:sub.endpoint});else console.error('Push delivery failed:',error.statusCode || error.code || 'unknown');}
+      try{await webpush.sendNotification(sub,JSON.stringify({title:"Jeffrey's App",body:message}),{TTL:300,timeout:5000,vapidDetails:{subject:process.env.VAPID_SUBJECT || 'https://jeffreys-burger.app',...keys}});}catch(error){if([404,410].includes(error.statusCode))expired.push({id:e.id,endpoint:sub.endpoint});else console.error('Push delivery failed:',error.statusCode || error.code || 'unknown');}
     })));
     if(expired.length)await store.transact(s=>{for(const x of expired){const e=s.employees.find(e=>e.id===x.id);if(e)e.pushSubscriptions=(e.pushSubscriptions || []).filter(sub=>sub.endpoint!==x.endpoint);}});
   };

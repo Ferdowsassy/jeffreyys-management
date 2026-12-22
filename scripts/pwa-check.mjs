@@ -43,7 +43,7 @@ try {
   await page.getByRole('button',{name:'App installieren',exact:true}).click();
   const dialog=page.getByRole('dialog');
   if (await dialog.isVisible()) {
-    await expect(page.getByText('Jeffreyys als App',{exact:true})).toBeVisible();
+    await expect(page.getByText("Jeffrey's App installieren",{exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
   }
   await page.evaluate(()=>caches.keys().then(async keys=>{

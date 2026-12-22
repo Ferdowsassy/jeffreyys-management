@@ -4,7 +4,7 @@ import {dailyStats, berlinDate, revenueDate} from '../shared/daily-stats';
 import {payroll} from '../shared/payroll';
 import {euro, formatHours} from './finance';
 import EarningsWeek from './earnings-week';
-import {EmployeeCosts,PeriodPicker} from './operations';
+import {EmployeeCosts,PeriodPicker,PlatformBreakdown} from './operations';
 import {periodStats} from '../shared/accounting';
 
 function Bars({title, values}) {
@@ -37,6 +37,7 @@ export default function DailyStatistics({user,data}) {
     [business ? 'Teamverdienst vor Bargeldabzug' : 'Dein Verdienst vor Bargeldabzug',euro(stats.totalEarnings)],
     ['Ø bestätigte Lieferzeit',stats.averageMinutes===null ? '—' : Math.round(stats.averageMinutes)+' Min.']];
   if(business)metrics.push(['Umsatz erfasster Bestellungen',euro(stats.revenue)],['Barumsatz',euro(stats.cashRevenue)]);
+  const chefDay=business?periodStats(data,user,'day',date,now):null;
   if(driver)metrics.push(['Barzahlungen zugestellter Schichtbestellungen',euro(stats.collectedCash)],
     ['Bargeld bei dir · alle erfassten Tage',euro(own.retainedCash)],['Deine Auszahlung · alle erfassten Tage',euro(own.payout)]);
   return <>
@@ -46,6 +47,7 @@ export default function DailyStatistics({user,data}) {
     <EarningsWeek user={user} data={data} date={date} onDateChange={setDate} />
     <div className="toolbar"><label>Statistiktag <input type="date" value={date} max={berlinDate(now)} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label><span>{business?'Umsatztag: 02:00 bis 02:00 · Berlin':'Zeitzone: Berlin'}</span></div>
     <div className="daily-stat-grid">{metrics.map(([label,value])=><div className="daily-stat" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
+    {chefDay && <Panel title="Umsatz nach Plattform"><PlatformBreakdown rows={chefDay.byPlatform} /></Panel>}
     <details className="earnings-help"><summary>Details zu den Tageszahlen</summary><p className="muted">Arbeitszeit, Lohn und Liefergeld zählen vollständig zum Berliner Tag des Schichtbeginns, auch nach Mitternacht. Laufende Schichten sind vorläufig. {business?'Bestell-, Zustell- und Umsatzwerte vor 02:00 zählen zum Vortag (Berlin).':'Bestell- und Zustellzahlen verwenden den tatsächlichen Kalendertag.'} Automatische Abschlüsse zählen als zugestellt, werden aus der durchschnittlichen Lieferzeit ausgenommen.</p></details>
     <Bars title="Erfasste Bestellungen nach Uhrzeit" values={stats.hourly} />
     <Bars title="Erfasste Bestellungen · letzte 7 Tage bis zum gewählten Tag" values={stats.weekly} />

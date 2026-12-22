@@ -374,6 +374,10 @@ export async function createApp({
         for (const [token, session] of sessions)
           if ((session.id === req.body.id || session.chefId === req.body.id) && token !== req.token)
             closeSession(token);
+      if (["deleteEmployee", "archiveEmployee", "deactivateEmployee"].includes(req.body.type) && req.body.id)
+        for (const [token, session] of sessions)
+          if (session.id === req.body.id || session.chefId === req.body.id)
+            closeSession(token);
       invalidate();
       const type=req.body.type;
       const event=(type==='requestShiftCorrection' || (type==='clockOut' && result?.pendingCorrectionId))?{roles:['chef'],message:'Eine Zeitkorrektur wartet auf Freigabe.'}

@@ -1,4 +1,4 @@
-# Jeffreyys local API
+# Jeffrey's App local API
 
 Node ES modules + Express with MySQL/MariaDB production persistence. Run from the project root:
 
@@ -87,12 +87,15 @@ Employees optionally have `phone` (up to 40 characters). Orders optionally have 
 | addTask | `text,visibility?:'team'|'chef'` | Kitchen/chef; only chefs may create chef-only tasks |
 | toggleTask | `id` | Kitchen/chef |
 | saveEmployee | `id?,name,role,pin?,hourlyRate,effectiveDate?` | Chef; PIN required when creating; effective date defaults to Munich today; keeps last active chef |
-| deleteEmployee | `id` | Chef only. Permanently removes the employee and their time, schedule, fuel and payroll records. Retains orders without the employee assignment. Blocks self-deletion, active shifts and open deliveries. |
+| deleteEmployee | `id` | Chef only. Permanently removes the employee from the team, login list and personal records (time, schedule, fuel, payroll). Retains orders without the employee assignment. Blocks self-deletion, active shifts and open deliveries. Archive remains available for temporary removal. |
 | deactivateEmployee | `id` | Chef; not self, not with open orders/active shift |
 | saveZone | `id?,postalCode,name,fee,effectiveDate?` | Chef; unique five-digit postal code; effective date defaults to today |
 | saveSchedule | `employeeId,date,start,end` | Chef; upserts one shift per employee/date; overnight permitted |
 | copyWeek | `weekStart` | Chef; copies the previous seven-day range into the displayed week; skips existing employee/date entries |
-| saveSettings | any of `foodCostPercent,fixedCosts,longShiftHours,flatFee` | Chef; partial updates preserve omitted values; percentages 0–100, threshold 1–24 hours |
+| saveSettings | any of `foodCostPercent,fixedCosts,longShiftHours,flatFee,platformCommissions` | Chef; partial updates preserve omitted values; percentages 0–100, threshold 1–24 hours |
+| savePlatformRevenue | `date,platform,revenue,orderCount` | Chef; daily revenue and order count per platform |
+| deletePlatformRevenue | `id` | Chef |
+| saveOrderPlatform | `id,platform` | Chef; assign Lieferando, Webseite, Uber Eats, Wolt, Vor Ort or Sonstige |
 | confirmHandoff | retired | Chef receives HTTP 410; cash handoffs are disabled |
 | updateShift | `id,start,end` | Chef; ISO timestamps, nullable end; rejects future times, overlap, duplicate active shifts; preserves wage snapshot |
 | clearDemo | none | Chef; removes demo orders/shifts/schedules/tasks/handoffs/audit; retains accounts and zones, removes their demo flags to preserve access/configuration |

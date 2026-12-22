@@ -18,7 +18,7 @@ export function scheduleWeekNumber(weekStart) {
 }
 export function schedulePdf(data, weekStart, role='all') {
   const days=scheduleWeek(weekStart,role);
-  const doc=new PDFDocument({size:'A4',layout:'landscape',margin:32,bufferPages:true,info:{Title:'Stundenplan '+weekStart,Author:'Jeffreyys'}});
+  const doc=new PDFDocument({size:'A4',layout:'landscape',margin:32,bufferPages:true,info:{Title:'Stundenplan '+weekStart,Author:"Jeffrey's App"}});
   const chunks=[];
   const complete=new Promise((resolve,reject)=>{doc.on('data',part=>chunks.push(part));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject);});
   const left=32,width=doc.page.width-64,nameWidth=134,dayWidth=(width-nameWidth)/7;
@@ -26,7 +26,7 @@ export function schedulePdf(data, weekStart, role='all') {
   const entries=data.schedule.filter(entry=>days.includes(entry.date));
   const {year,week}=scheduleWeekNumber(weekStart);
   function title() {
-    doc.fillColor('#284b3d').font('Helvetica-Bold').fontSize(22).text('jeffreyys',left,28);
+    doc.fillColor('#284b3d').font('Helvetica-Bold').fontSize(20).text("Jeffrey's App",left,28);
     doc.fontSize(18).text('Stundenplan',left,62);
     doc.font('Helvetica').fontSize(12).fillColor('#536557').text(`${dateLabel(days[0])} - ${dateLabel(days[6])}  |  KW ${week} / ${year}`,left,87);
     doc.y=116;

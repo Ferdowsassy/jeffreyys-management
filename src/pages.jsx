@@ -25,7 +25,8 @@ import {OrderDetails, NavigationLinks} from './order-details';
 import {orderReference} from './customer-info';
 import {ScheduleEditor, ShiftTemplateEditor} from './schedule-editor';
 import {absenceNames, scheduleHours} from '../shared/schedule';
-import {MonthlyPayroll, Expenses, Customers, TimeMonthChart, RevenueTrend} from './operations';
+import {MonthlyPayroll, Expenses, Customers, TimeMonthChart, RevenueTrend, PlatformRevenues, KalkulationForm, PlatformBreakdown, inferPlatform} from './operations';
+import {PLATFORMS} from '../shared/platforms';
 import {ClockOut} from './workspace-access';
 import {OrderTipEditor} from './driver-money';
 import {HomeShortcuts} from './everyday-tools';
@@ -190,6 +191,7 @@ function OrderTable({ orders, data }) {
         "Fahrer",
         "Betrag",
         "Zahlung",
+        "Plattform",
         "Status",
       ]}
       rows={orders.map((o) => [
@@ -198,6 +200,7 @@ function OrderTable({ orders, data }) {
         person(data, o.employeeId),
         euro(o.amount),
         o.payment === "cash" ? "Bar" : "Online",
+        PLATFORMS.find(p => p.id === inferPlatform(o))?.label || "Sonstige",
         <Badge tone={o.status === "delivered" ? "green" : "orange"}>
           {o.status === "cancelled" ? "Storniert" : o.status === "delivered" ? o.completionSource === "clockOut" ? "Zugestellt · beim Ausstempeln" : "Zugestellt" : "Offen"}
         </Badge>,
@@ -323,16 +326,16 @@ export function Management({ user, data, page, act, notify, onAccess }) {
                 </button>
                 <button className="text-button" disabled={e.id===user.id} onClick={()=>{
                   if(e.archived)act('restoreEmployee',{id:e.id}).catch(()=>{});
-                  else if(confirm(e.name+' aus dem aktiven Team entfernen? Abrechnungen bleiben erhalten.'))act('archiveEmployee',{id:e.id}).catch(()=>{});
+                  else if(confirm(e.name+' vorübergehend archivieren? Das Konto bleibt im System, Abrechnungen bleiben erhalten.'))act('archiveEmployee',{id:e.id}).catch(()=>{});
                 }}>{e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
                 <button className="text-button" disabled={e.id===user.id} onClick={async ()=>{
-                  if (!confirm(e.name+' endgültig löschen? Konto, Dienstplan, Arbeitszeiten, Zeitkorrekturen, Tankbuch, Bargeldübergaben und Gehaltszahlungen werden gelöscht. Dadurch ändern sich frühere Personalabrechnungen. Bestellungen bleiben ohne Mitarbeiterzuordnung erhalten.')) return;
+                  if (!confirm(e.name+' entfernen und vollständig aus dem System löschen? Konto, Anmeldung, Dienstplan, Arbeitszeiten, Zeitkorrekturen, Tankbuch, Bargeldübergaben und Gehaltszahlungen werden gelöscht. Dadurch ändern sich frühere Personalabrechnungen. Bestellungen bleiben ohne Mitarbeiterzuordnung erhalten.')) return;
                   try {
                     await act('deleteEmployee',{id:e.id});
                     if (editing?.id===e.id) { setEditing(null); setShow(false); }
                     if (accessTarget?.id===e.id) setAccessTarget(null);
                   } catch { /* act displays the server error */ }
-                }}>Endgültig löschen</button>
+                }}>{e.archived ? 'Endgültig löschen' : 'Entfernen'}</button>
               </div>,
             ])}
           />
@@ -414,29 +417,12 @@ export function Management({ user, data, page, act, notify, onAccess }) {
   if (page === "Einstellungen") body = <><WinOrderSettings data={data} /><StoreSettings data={data} act={act} notify={notify} /></>;
   if (page === "Finanzen")
     body = (<><Expenses data={data} act={act} />
+      <PlatformRevenues data={data} act={act} />
       <Panel
         title="Kalkulationsgrundlagen"
-        subtitle="Fixkosten als monatliche Gesamtsumme; Tagesanteil nach Kalendertagen."
+        subtitle="Fixkosten als monatliche Gesamtsumme; Tagesanteil nach Kalendertagen. Provisionen gelten je Plattform und Bestellung."
       >
-        <Form
-          initial={data.settings}
-          fields={[
-            moneyField("fixedCosts", "Monatliche Fixkosten (€)"),
-            {
-              ...moneyField("foodCostPercent", "Wareneinsatz (%)", 30),
-              max: 100,
-            },
-            moneyField("longShiftHours", "Warnung nach Schichtstunden", 10),
-          ]}
-          onSubmit={(v) =>
-            act(
-              "saveSettings",
-              Object.fromEntries(
-                Object.entries(v).map(([k, v]) => [k, Number(v)]),
-              ),
-            )
-          }
-        />
+        <KalkulationForm settings={data.settings} act={act} />
       </Panel></>
     );
   if (page === "Kunden") body=<Customers data={data} act={act} />;
@@ -558,7 +544,7 @@ export function Management({ user, data, page, act, notify, onAccess }) {
             onClick={async () => {
               try {
                 download(
-                  "jeffreyys-export-" + today() + ".json",
+                  "jeffreys-app-export-" + today() + ".json",
                   JSON.stringify(await api("export"), null, 2),
                   "application/json",
                 );
@@ -657,6 +643,15 @@ export function Driver({ user, data, page, act, notify, go }) {
         { value: "", label: "Bitte wählen" },
         { value: "online", label: "Online bezahlt" },
         { value: "cash", label: "Bar" },
+      ],
+    },
+    {
+      name: "platform",
+      label: "Plattform",
+      required: false,
+      options: [
+        { value: "", label: "Automatisch / Sonstige" },
+        ...PLATFORMS.map(p => ({ value: p.id, label: p.label })),
       ],
     },
     {
@@ -950,6 +945,9 @@ export function Analytics({ data, notify, act }) {
         </div>
       </div>
       <RevenueTrend data={data} />
+      <Panel title="Umsatz nach Plattform" subtitle="Lieferando, Webseite, Uber Eats, Wolt sowie Vor Ort und Sonstige.">
+        <PlatformBreakdown rows={periodStats(data,{role:'chef'},'range',{first,end:shiftDate(last,1),from:dayStart(first),to:dayStart(shiftDate(last,1))}).byPlatform} />
+      </Panel>
       <Panel title="Im Vergleich zum vorherigen Zeitraum">
         <Table
           headers={["Kennzahl", "Aktuell", "Vorperiode", "Differenz"]}

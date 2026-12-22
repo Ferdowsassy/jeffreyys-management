@@ -137,21 +137,40 @@ p {
   padding: 28px 18px 0;
 }
 .brand {
-  font-size: 31px;
-  letter-spacing: -2px;
+  font-size: 22px;
+  letter-spacing: -0.6px;
   font-weight: 800;
   color: #292925;
   display: block;
   line-height: 1.2;
 }
-.brand span {
-  font-size: 12px;
-  vertical-align: top;
-  letter-spacing: 0;
-  margin-left: 3px;
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-lockup img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.brand-lockup.large img {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+.brand-name {
+  font-size: inherit;
+  letter-spacing: inherit;
+  font-weight: inherit;
 }
 .sidebar .brand {
-  padding-left: 13px;
+  padding-left: 8px;
+  color: #fff8e9;
+}
+.sidebar .brand-lockup {
+  color: #fff8e9;
 }
 .workspace-label {
   font-size: 9px;
@@ -1098,8 +1117,36 @@ input::placeholder {
   flex-direction: column;
   justify-content: space-between;
 }
-.brand.large {
-  font-size: 43px;
+.brand.large,
+.brand-lockup.large {
+  font-size: 32px;
+}
+.commission-fields {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line, #e2e6df);
+  border-radius: 12px;
+  padding: 12px 14px 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.commission-fields legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+.platform-breakdown {
+  margin-top: 8px;
+}
+.platform-breakdown .table-wrap,
+.platform-entry + .table-wrap {
+  overflow-x: auto;
+}
+.platform-entry {
+  margin-top: 18px;
+}
+.kalkulation-form button.primary {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .login-copy h1 {
   font-size: clamp(40px, 5.5vw, 78px);
@@ -1532,7 +1579,7 @@ input::placeholder {
     letter-spacing: -1.6px;
   }
   .login-copy h1 br {
-    display: none;
+    display: block;
   }
   .login-copy .eyebrow {
     font-size: 8px;

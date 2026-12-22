@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Jeffreyys Team Workspace",
-  "short_name": "Jeffreyys",
-  "description": "Schichten, Lieferungen und Teamverwaltung für Jeffreyys.",
+  "name": "Jeffrey's App",
+  "short_name": "Jeffrey's App",
+  "description": "Schichten, Lieferungen und Teamverwaltung für Jeffrey's App.",
   "lang": "de",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#fcfcf8",
-  "theme_color": "#ee5c35",
+  "theme_color": "#1e352d",
   "prefer_related_applications": false,
   "icons": [
     {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},

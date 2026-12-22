@@ -1,8 +1,8 @@
-const CACHE = 'jeffreyys-offline-v1';
-const PUBLIC_FILES = ['/offline.html', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png'];
+const CACHE = 'jeffreys-app-offline-v2';
+const PUBLIC_FILES = ['/offline.html', '/logo.svg', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png'];
 self.addEventListener('push',event=>{
   let payload={};try{payload=event.data?.json() || {};}catch{}
-  event.waitUntil(self.registration.showNotification('Jeffreyys',{body:payload.body || 'Es gibt Neuigkeiten in deinem Workspace.',icon:'/icons/icon-192.png',tag:'jeffreyys-update',data:{url:'/'}}));
+  event.waitUntil(self.registration.showNotification("Jeffrey's App",{body:payload.body || 'Es gibt Neuigkeiten in deinem Workspace.',icon:'/icons/icon-192.png',tag:'jeffreys-app-update',data:{url:'/'}}));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
@@ -17,7 +17,7 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => key.startsWith('jeffreyys-offline-') && key !== CACHE)
+    .filter(key => (key.startsWith('jeffreyys-offline-') || key.startsWith('jeffreys-app-offline-')) && key !== CACHE)
     .map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {

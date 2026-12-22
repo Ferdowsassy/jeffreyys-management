@@ -1,6 +1,6 @@
-# Jeffreyys Management
+# Jeffrey's App
 
-A React + Express operations app for Jeffreyys: shifts, delivery orders, cash handoffs, schedules, payroll estimates, tasks, delivery zones, and role-based views for chefs, kitchen staff, and drivers.
+A React + Express operations app for Jeffrey's App: shifts, delivery orders, cash handoffs, schedules, payroll estimates, tasks, delivery zones, and role-based views for chefs, kitchen staff, and drivers.
 
 Chefs can filter the team by role, maintain employee phone numbers, and view earnings per shift or per employee/month under **Zeiten**. Kitchen employees have **Mein Verdienst** for their own monthly earnings. Other employees' wages stay private. The shared WinOrder queue shows incoming order details and customer contacts to the team. The assignment board **Wer liefert welche Bestellung?** is available only to the chef; drivers retain their own deliveries under **Tour**.
 

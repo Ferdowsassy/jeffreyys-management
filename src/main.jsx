@@ -36,6 +36,7 @@ import { useDriverLocation } from "./location-sharing";
 import {OrderQueue} from './order-queue';
 import {AccountSettings,passkeyLogin} from './workspace-access';
 import {periodStats} from '../shared/accounting';
+import {PlatformBreakdown} from './operations';
 import {revenueDate} from '../shared/daily-stats';
 import {PageFinder,HomeShortcuts} from './everyday-tools';
 const DailyStatistics = lazy(() => import("./daily-statistics"));
@@ -64,7 +65,16 @@ export async function api(path, body, options = {}) {
     throw Object.assign(Error(data.error || data.message || "Verbindung fehlgeschlagen"), {status:r.status});
   return data;
 }
+export const APP_NAME = "Jeffrey's App";
 export const roleName = { chef: "Chef", kitchen: "Küche", driver: "Fahrer" };
+export function Brand({ large = false }) {
+  return (
+    <span className={"brand-lockup" + (large ? " large" : "")}>
+      <img src="/logo.svg" alt="" width={large ? 52 : 36} height={large ? 52 : 36} />
+      <span className="brand-name">{APP_NAME}</span>
+    </span>
+  );
+}
 export function Badge({ children, tone = "" }) {
   return <span className={"badge " + tone}>{children}</span>;
 }
@@ -164,14 +174,11 @@ function Login({ onLogin, notify }) {
   return (
     <div className="login">
       <div className="login-brand">
-        <div className="brand large">
-          jeffreyys<span>®</span>
-        </div>
+        <Brand large />
         <div className="login-copy">
           <span className="eyebrow">BURGER. TEAM. ZUSAMMEN.</span>
           <h1>
-            Guter Service
-            <br />
+            Guter Service<br />
             beginnt hier.
           </h1>
           <p>
@@ -357,7 +364,7 @@ function App() {
   if (loading)
     return (
       <div className="loading">
-        jeffreyys<span>Workspace wird geladen …</span>
+        {APP_NAME}<span>Workspace wird geladen …</span>
       </div>
     );
   if (!user)
@@ -420,7 +427,7 @@ function App() {
             go(nav[0][0]);
           }}
         >
-          jeffreyys<span>®</span>
+          <Brand />
         </a>
         <div className="workspace-label">
           TEAM WORKSPACE <span>MÜNCHEN</span>
@@ -582,7 +589,7 @@ function App() {
             />
           )}
           <footer className="page-footer">
-            <span>JEFFREYYS / TEAM WORKSPACE</span>
+            <span>JEFFREY'S APP / TEAM WORKSPACE</span>
             <span>Mit Liebe gemacht. Für deinen Betrieb.</span>
           </footer>
         </main>
@@ -751,7 +758,7 @@ function Dashboard({ user, data, go, act }) {
             Umsatz heute <Activity size={17} />
           </span>
           <strong>{euro(revenue)}</strong>
-          <small>Aus {orders.length} erfassten Bestellungen</small>
+          <small>Aus {orders.length} erfassten Bestellungen{(summary.byPlatform || []).reduce((n,row)=>n+row.revenue,0) !== revenue ? ` · Plattformumsatz ${euro((summary.byPlatform || []).reduce((n,row)=>n+row.revenue,0))}` : ''}</small>
         </div>
         <div className="metric">
           <span>
@@ -850,6 +857,10 @@ function Dashboard({ user, data, go, act }) {
               <span>Fixkosten anteilig</span>
               <span>− {euro(fixed)}</span>
             </div>
+            <div>
+              <span>Plattformprovisionen</span>
+              <span>− {euro(summary.estimatedCommission || 0)}</span>
+            </div>
             <div><span>Erfasste Ausgaben</span><span>− {euro(summary.actual)}</span></div>
             <div className="cost-total">
               <b>{fixed ? "Gewinn (geschätzt)" : "Deckungsbeitrag"}</b>
@@ -865,6 +876,9 @@ function Dashboard({ user, data, go, act }) {
                 : "Löhne und Liefergeld im Verhältnis zum Umsatz."}
             </p>
           </div>
+        </Panel>
+        <Panel title="Umsatz nach Plattform" subtitle="Lieferando, Webseite, Uber Eats und Wolt getrennt vom übrigen Umsatz.">
+          <PlatformBreakdown rows={summary.byPlatform} />
         </Panel>
         <Drivers data={data} />
         <Tasks data={data} act={act} />

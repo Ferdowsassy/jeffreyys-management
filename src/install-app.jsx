@@ -40,9 +40,9 @@ export function InstallApp() {
     <dialog ref={dialog} className="install-dialog" aria-labelledby="install-title">
       <form method="dialog"><button className="icon-button" aria-label="Schließen"><X size={20}/></button></form>
       <img src="/icons/icon-192.png" alt="" width="56" height="56"/>
-      <h2 id="install-title">Jeffreyys als App</h2>
+      <h2 id="install-title">Jeffrey's App installieren</h2>
       {apple ? <p>Öffne diese Seite in Safari. Tippe auf <strong>Teilen</strong>, dann auf <strong>Zum Home-Bildschirm</strong> und <strong>Hinzufügen</strong>.</p> : <p>Öffne das Menü deines Browsers und wähle <strong>App installieren</strong> oder <strong>Zum Startbildschirm hinzufügen</strong>. Auf dem Mac findest du in Safari <strong>Ablage → Zum Dock hinzufügen</strong>.</p>}
-      <p>Danach öffnest du Jeffreyys direkt über das App-Symbol. Für Schichten und Lieferungen brauchst du eine Internetverbindung.</p>
+      <p>Danach öffnest du Jeffrey's App direkt über das App-Symbol. Für Schichten und Lieferungen brauchst du eine Internetverbindung.</p>
     </dialog>
   </div>;
 }
