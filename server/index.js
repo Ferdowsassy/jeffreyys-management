@@ -87,7 +87,7 @@ async function initialize() {
   app = created;
   server.removeAllListeners("request");
   server.on("request", app);
-  console.log("Jeffreyys: http://" + host + ":" + server.address().port);
+  console.log("Jeffrey's App: http://" + host + ":" + server.address().port);
 }
 
 async function closeServer() {

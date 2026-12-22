@@ -1,5 +1,6 @@
 import {berlinDate, revenueDate, dayStart, shiftDate, shiftsById, orderWorkDate} from './daily-stats.js';
 import {payroll} from './payroll.js';
+import {estimatedPlatformCommission, platformBreakdown} from './platforms.js';
 
 export function periodRange(mode, value) {
   const pattern=mode==='year'?/^\d{4}$/:mode==='month'?/^\d{4}-(0[1-9]|1[0-2])$/:/^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/;
@@ -64,5 +65,7 @@ export function periodStats(data,user,mode,value,now=Date.now()) {
   // Actual food/fixed-cost entries replace their corresponding estimate for this period.
   const estimatedFood=expenses.some(e=>e.category==='food') ? 0 : revenue*Number(data.settings.foodCostPercent || 0)/100;
   const estimatedFixed=expenses.some(e=>e.category==='fixed') ? 0 : fixed;
-  return {range,orders,revenue,cash,online:Math.round((revenue-cash)*100)/100,staff,wages,expenses,actual,estimatedFood,estimatedFixed,profit:revenue-wages-actual-estimatedFood-estimatedFixed};
+  const byPlatform=platformBreakdown(data, range, orders);
+  const estimatedCommission=estimatedPlatformCommission(data, range, orders, expenses);
+  return {range,orders,revenue,cash,online:Math.round((revenue-cash)*100)/100,staff,wages,expenses,actual,estimatedFood,estimatedFixed,estimatedCommission,byPlatform,profit:revenue-wages-actual-estimatedFood-estimatedFixed-estimatedCommission};
 }

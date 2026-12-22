@@ -5,9 +5,9 @@ const euro=value=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'
 const duration=value=>{const m=Math.max(0,Math.round(value*60));return Math.floor(m/60)+' Std. '+String(m%60).padStart(2,'0')+' Min.';};
 const role={chef:'Chef',kitchen:'Küche',driver:'Fahrer'};
 export function payrollPdf(data,employees,month,now=Date.now()) {
-  const doc=new PDFDocument({size:'A4',margin:40,bufferPages:true,info:{Title:'Jeffreyys Monatsübersicht '+month,Author:'Jeffreyys'}}),parts=[];
+  const doc=new PDFDocument({size:'A4',margin:40,bufferPages:true,info:{Title:"Jeffrey's App Monatsübersicht "+month,Author:"Jeffrey's App"}}),parts=[];
   const complete=new Promise((resolve,reject)=>{doc.on('data',p=>parts.push(p));doc.on('end',()=>resolve(Buffer.concat(parts)));doc.on('error',reject);});
-  const title=subtitle=>{doc.fillColor('#ee642b').font('Helvetica-Bold').fontSize(23).text('jeffreyys');doc.fillColor('#243930').fontSize(17).text('Monatsübersicht '+month);doc.font('Helvetica').fontSize(10).fillColor('#506157').text(subtitle,{width:515});doc.moveDown();};
+  const title=subtitle=>{doc.fillColor('#1e352d').font('Helvetica-Bold').fontSize(20).text("Jeffrey's App");doc.fillColor('#243930').fontSize(17).text('Monatsübersicht '+month);doc.font('Helvetica').fontSize(10).fillColor('#506157').text(subtitle,{width:515});doc.moveDown();};
   let tableHeader;
   function row(cells,widths,{header=false}={}){
     doc.font(header?'Helvetica-Bold':'Helvetica').fontSize(9);

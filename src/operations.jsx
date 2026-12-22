@@ -3,6 +3,7 @@ import {Panel,Empty,Form,roleName} from './main';
 import {euro,day,hours,formatHours,sum,payroll} from './finance';
 import {berlinDate,revenueDate,shiftDate,dailyEarnings,shiftsById,orderWorkDate} from '../shared/daily-stats';
 import {periodRange,periodStats} from '../shared/accounting';
+import {PLATFORMS, COMMISSION_PLATFORMS, commissionSettings, inferPlatform} from '../shared/platforms';
 import EarningsWeek from './earnings-week';
 import {OrderTipEditor} from './driver-money';
 import {customerRows,orderReference} from './customer-info';
@@ -123,6 +124,43 @@ export function RevenueTrend({data}) {
   return <Panel title="Umsatzverlauf" subtitle="Erfasster Umsatz nach Tag, Woche, Monat oder Jahr · Bar und Online zusammen · Umsatztag 02:00 bis 02:00 (Berlin)."><PeriodPicker {...{mode,setMode,value,setValue}} businessDay /><div className="daily-stat-grid">{[['Umsatz',stats.revenue],['Bar',stats.cash],['Online',stats.online],['Personal',stats.wages],['Erfasste Ausgaben',stats.actual],['Gewinn (geschätzt)',stats.profit]].map(([label,v])=><div className="daily-stat" key={label}><small>{label}</small><strong>{euro(v)}</strong></div>)}</div><svg className="revenue-line" viewBox="0 0 1000 220" role="img" aria-label="Umsatz-Liniendiagramm. Werte und Auswahl unter dem Diagramm."><line x1="35" y1="180" x2="965" y2="180" stroke="#d5d9d6" /><text x="5" y="20">{euro(max)}</text><polyline fill="none" stroke="#eb622b" strokeWidth="3" points={coords} />{points.map((p,i)=><g key={p.key}><circle cx={35+i*930/Math.max(1,points.length-1)} cy={180-p.revenue/max*150} r="4" fill="#eb622b"><title>{p.label+': '+euro(p.revenue)}</title></circle>{(i%Math.max(1,Math.floor(points.length/12))===0 || i===points.length-1) && <text x={35+i*930/Math.max(1,points.length-1)} y="207" textAnchor="middle">{p.label}</text>}</g>)}</svg>
     <label>Datenpunkt auswählen<select aria-label="Umsatz-Datenpunkt" value={selected || ''} onChange={e=>setSelected(e.target.value)}><option value="">Bitte wählen</option>{points.map(p=><option key={p.key} value={p.key}>{p.label+' · '+euro(p.revenue)}</option>)}</select></label>{chosen && <p><strong>{chosen.label}: {euro(chosen.revenue)}</strong> · {chosen.orders.length} Bestellungen</p>}
     <details><summary>Alle Umsatzwerte</summary><DataTable headers={['Zeitraum','Bestellungen','Umsatz']}>{points.map(p=><tr key={p.key}><td>{p.label}</td><td>{p.orders.length}</td><td>{euro(p.revenue)}</td></tr>)}</DataTable></details>
-    <p className="panel-foot">Gewinnschätzung: Umsatz − Personal − erfasste Ausgaben − Wareneinsatz-Schätzung ({euro(stats.estimatedFood)}) − anteilige Fixkosten-Schätzung bis heute ({euro(stats.estimatedFixed)}). Erfasste Waren- bzw. Fixkosten ersetzen die jeweilige Schätzung im gewählten Zeitraum.</p>
+    <p className="panel-foot">Gewinnschätzung: Umsatz − Personal − erfasste Ausgaben − Wareneinsatz-Schätzung ({euro(stats.estimatedFood)}) − anteilige Fixkosten-Schätzung bis heute ({euro(stats.estimatedFixed)}) − Plattformprovisionen ({euro(stats.estimatedCommission)}). Erfasste Waren-, Fix- bzw. Provisionskosten ersetzen die jeweilige Schätzung im gewählten Zeitraum.</p>
+    <PlatformBreakdown rows={stats.byPlatform} />
   </Panel>;
 }
+export function PlatformBreakdown({rows=[]}) {
+  const total=rows.reduce((n,row)=>n+row.revenue,0), orders=rows.reduce((n,row)=>n+row.orderCount,0), commission=rows.reduce((n,row)=>n+row.commission,0);
+  return <div className="platform-breakdown"><DataTable headers={['Plattform','Bestellungen','Umsatz','Provision']}>{rows.map(row=><tr key={row.id}><td>{row.label}</td><td>{row.orderCount}</td><td>{euro(row.revenue)}</td><td>{row.commission?euro(row.commission):'—'}</td></tr>)}<tr className="total-row"><td>Gesamt</td><td>{orders}</td><td>{euro(total)}</td><td>{euro(commission)}</td></tr></DataTable></div>;
+}
+export function PlatformRevenues({data,act}) {
+  const [date,setDate]=useState(()=>revenueDate(Date.now())),[error,setError]=useState('');
+  const entries=(data.platformDays||[]).filter(row=>row.date===date);
+  const stats=periodStats(data,{role:'chef'},'day',date);
+  return <Panel title="Umsätze nach Plattform" subtitle="Tagesumsatz und Bestellzahl je Plattform. Sind Werte erfasst, gelten sie für Übersicht und Provision; sonst zählen die zugeordneten Bestellungen.">
+    <div className="toolbar"><label>Umsatztag<input aria-label="Umsatztag Plattform" type="date" max={day(Date.now())} value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label></div>
+    <PlatformBreakdown rows={stats.byPlatform} />
+    <div className="platform-entry"><Form key={date} fields={[{name:'platform',label:'Plattform',options:PLATFORMS.map(p=>({value:p.id,label:p.label}))},{name:'revenue',label:'Umsatz (€)',type:'number',min:0,step:0.01},{name:'orderCount',label:'Bestellungen',type:'number',min:0,step:1}]} submit="Tagesumsatz speichern" onSubmit={async v=>{try{await act('savePlatformRevenue',{date,platform:v.platform,revenue:Number(v.revenue),orderCount:Number(v.orderCount)});setError('');}catch(e){setError(e.message);}}} /></div>
+    {error && <p role="alert">{error}</p>}
+    <DataTable headers={['Plattform','Umsatz','Bestellungen','']}>{entries.map(row=><tr key={row.id}><td>{PLATFORMS.find(p=>p.id===row.platform)?.label || row.platform}</td><td>{euro(row.revenue)}</td><td>{row.orderCount}</td><td><button className="text-button" onClick={()=>act('deletePlatformRevenue',{id:row.id}).catch(()=>{})}>Löschen</button></td></tr>)}</DataTable>
+    {!entries.length && <Empty>Für diesen Tag gelten die erfassten Bestellungen.</Empty>}
+  </Panel>;
+}
+export function KalkulationForm({settings,act}) {
+  const rates=commissionSettings(settings);
+  return <form className="form-grid kalkulation-form" onSubmit={async event=>{
+    event.preventDefault();
+    const values=Object.fromEntries(new FormData(event.currentTarget));
+    const platformCommissions=Object.fromEntries(COMMISSION_PLATFORMS.map(platform=>[platform.id,{percent:Number(values[platform.id+'Percent']),perOrder:Number(values[platform.id+'PerOrder'])}]));
+    await act('saveSettings',{fixedCosts:Number(values.fixedCosts),foodCostPercent:Number(values.foodCostPercent),longShiftHours:Number(values.longShiftHours),platformCommissions});
+  }}>
+    <label>Monatliche Fixkosten (€)<input name="fixedCosts" type="number" min="0" step="0.01" defaultValue={settings.fixedCosts ?? 0} required /></label>
+    <label>Wareneinsatz (%)<input name="foodCostPercent" type="number" min="0" max="100" step="0.01" defaultValue={settings.foodCostPercent ?? 30} required /></label>
+    {COMMISSION_PLATFORMS.map(platform=><fieldset className="commission-fields" key={platform.id}><legend>{platform.label}</legend>
+      <label>Provision-Plattform (%)<input name={platform.id+'Percent'} type="number" min="0" max="100" step="0.01" defaultValue={rates[platform.id].percent} required /></label>
+      <label>Provision pro Bestellung (€)<input name={platform.id+'PerOrder'} type="number" min="0" step="0.01" defaultValue={rates[platform.id].perOrder} required /></label>
+    </fieldset>)}
+    <label>Warnung nach Schichtstunden<input name="longShiftHours" type="number" min="1" max="24" step="0.01" defaultValue={settings.longShiftHours ?? 10} required /></label>
+    <button className="primary">Speichern</button>
+  </form>;
+}
+export {inferPlatform};

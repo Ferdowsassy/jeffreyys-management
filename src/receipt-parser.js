@@ -6,7 +6,7 @@ const money = text => {
 };
 export function parseReceipt(text) {
   const lines=String(text||'').normalize('NFKC').split(/\r?\n/).map(line=>line.replace(/[|]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
-  const draft={address:'',postalCode:'',city:'',amount:'',payment:'',orderNumber:''};
+  const draft={address:'',postalCode:'',city:'',amount:'',payment:'',orderNumber:'',platform:''};
   const warnings=[];
   const invoiceStart=lines.findIndex(line=>/RE\s*\/\s*AN|RECHNUNG\b|RECHNUNGSNUMMER/i.test(line));
   const header=lines.slice(0,invoiceStart<0?Math.min(lines.length,25):invoiceStart);
@@ -43,6 +43,8 @@ export function parseReceipt(text) {
   if(online!==cash)draft.payment=online?'online':'cash';
   const labels={address:'Adresse',postalCode:'PLZ',city:'Ort',amount:'Gesamtbetrag',payment:'Zahlungsart',orderNumber:'Bestellnummer'};
   for(const [field,label] of Object.entries(labels))if(draft[field]==='')warnings.push(`${label} nicht sicher erkannt. Bitte ergänzen.`);
-  const format=/ubereats|uber\s*eats/i.test(lines.join(' '))?'Uber Eats':/lieferando/i.test(lines.join(' '))?'Lieferando':deliveryStart>=0?'Lieferbeleg':'Kassenbon';
+  const joined=lines.join(' ');
+  const format=/ubereats|uber\s*eats/i.test(joined)?'Uber Eats':/lieferando/i.test(joined)?'Lieferando':/\bwolt\b/i.test(joined)?'Wolt':deliveryStart>=0?'Lieferbeleg':'Kassenbon';
+  draft.platform=format==='Uber Eats'?'uber':format==='Lieferando'?'lieferando':format==='Wolt'?'wolt':format==='Kassenbon'?'instore':'website';
   return {draft,warnings,format};
 }

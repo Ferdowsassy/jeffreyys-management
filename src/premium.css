@@ -28,7 +28,7 @@ h2 { font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
   color: #f2f5ed;
   border-right: 0;
 }
-.sidebar .brand { color: #fff8e9; padding-left: 14px; font-size: 34px; }
+.sidebar .brand { color: #fff8e9; padding-left: 8px; font-size: 20px; }
 .workspace-label { color: #b0c1b6; font-size: 10px; padding: 12px 14px 24px; }
 .workspace-label span { font-size: 9px; color: #91a99a; }
 .sidebar nav { scrollbar-width: thin; scrollbar-color: #587263 transparent; }
@@ -122,7 +122,8 @@ input:focus, select:focus, textarea:focus { border-color: #6c8d70; }
 .login { background: #fafaf6; }
 .login-brand { background: #203d30; padding: clamp(32px, 5vw, 80px); position: relative; overflow: hidden; }
 .login-brand::after { content: ''; position: absolute; width: 430px; height: 430px; border: 1px solid #b8c99a22; border-radius: 50%; right: -210px; bottom: -220px; box-shadow: 0 0 0 70px #b8c99a08, 0 0 0 140px #b8c99a05; pointer-events: none; }
-.login-brand .brand { color: #fff6de; }
+.login-brand .brand,
+.login-brand .brand-lockup { color: #fff6de; }
 .login-copy h1 { color: #fff6de; line-height: 1.08; font-weight: 600; letter-spacing: -.055em; }
 .login-copy p { color: #bed0b9; }
 .login-copy .eyebrow, .login-footer { color: #a8c299; }

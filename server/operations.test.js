@@ -108,6 +108,32 @@ test('push subscription validates endpoints, protects VAPID secrets and unsubscr
  await request('/api/logout',{},cookie);assert.equal(app.locals.store.read().employees[0].pushSubscriptions.length,0);
 });
 
+test('removing an employee deletes the account and leftover personal records while keeping order revenue', () => {
+  const state = seed();
+  const chef = state.employees.find(e => e.role === 'chef');
+  const driver = state.employees.find(e => e.id === 'leo');
+  action(state, driver, {type:'clockOut'});
+  const order = state.orders.find(o => o.employeeId === driver.id);
+  const amount = order.amount;
+  action(state, chef, {type:'deleteEmployee', id:driver.id});
+  assert.equal(state.employees.some(e => e.id === driver.id), false);
+  assert.equal(state.employees.some(e => e.name === driver.name), false);
+  for (const key of ['schedule','shifts','shiftRequests','handoffs','salaryPayments','driverFuel']) {
+    assert.equal((state[key] || []).some(row => row.employeeId === driver.id), false, key);
+  }
+  assert.equal(state.orders.find(o => o.id === order.id).amount, amount);
+  assert.equal(state.orders.find(o => o.id === order.id).employeeId, null);
+});
+test('platform revenues and commissions persist with zero defaults for historical settings', () => {
+  const state = seed();
+  const chef = state.employees.find(e => e.role === 'chef');
+  action(state, chef, {type:'saveSettings', platformCommissions:{lieferando:{percent:12, perOrder:0.4}}});
+  assert.equal(state.settings.platformCommissions.lieferando.percent, 12);
+  assert.equal(state.settings.platformCommissions.wolt.percent, 0);
+  action(state, chef, {type:'savePlatformRevenue', date:'2026-10-01', platform:'wolt', revenue:80, orderCount:4});
+  assert.equal(state.platformDays[0].revenue, 80);
+  assert.equal(state.platformDays[0].orderCount, 4);
+});
 test('permanent deletion removes an archived employee and personal records while retaining completed orders', () => {
   const state = seed();
   const [chef, kitchen, driver] = state.employees;
