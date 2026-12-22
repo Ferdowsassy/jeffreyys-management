@@ -135,7 +135,7 @@ try {
     await expect(session.page.getByRole('heading',{name:'Teststraße 12',exact:true})).toHaveCount(0);
     expect((await (await session.context.request.get(base+'/api/state')).json()).deliveryBoard).toEqual([]);
   }
-  await expect(chef.page.locator('.delivery-board-card').filter({hasText:'Bestellung DETAILS-100'}).getByRole('heading',{name:'Leo',exact:true})).toBeVisible();
+  await expect(chef.page.locator('.delivery-board-card').filter({hasText:'Teststraße 12'}).getByRole('heading',{name:'Leo',exact:true})).toBeVisible();
   await chef.page.locator('.delivery-board').screenshot({path:tmpdir()+'/jeffreyys-chef-assignment.png'});
   await nav(driver.page,'Tour');
   await expect(driver.page.getByText('Frau Erika Mustermann',{exact:true})).toBeVisible();
@@ -176,10 +176,10 @@ try {
     await fits(driver.page);
   }
   console.log('PASS Uber PLZ, portal reference, masked telephone/access code, notes and Places-ID navigation on mobile.');
-  const placeCard=driver.page.locator('.order-queue-card').filter({hasText:'Bestellung UBER-UI-true'});
+  const placeCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:'Places-ID: ChIJExamplePlace123',exact:true})});
   await placeCard.getByRole('button',{name:'Übernehmen',exact:true}).click();
   await nav(driver.page,'Tour');
-  const delivery=driver.page.locator('.delivery-card').filter({hasText:'Bestellung UBER-UI-true'});
+  const delivery=driver.page.locator('.delivery-card').filter({hasText:'Bestellung AB123'});
   await delivery.getByText('Angaben ergänzen',{exact:true}).click();
   await delivery.getByLabel('PLZ',{exact:true}).fill('80802');
   await delivery.getByRole('button',{name:'Angaben speichern',exact:true}).click();
@@ -190,7 +190,7 @@ try {
   const {orders,shifts}=app.locals.store.read();
   const order=orders.find(o=>o.orderNumber==='UBER-UI-true');
   await driver.page.getByLabel('Verdiensttag',{exact:true}).fill(orderWorkDate(order,shiftsById(shifts)));
-  await expect(driver.page.locator('.earnings-orders li').filter({hasText:'Bestellung UBER-UI-true'})).toContainText('2,50');
+  await expect(driver.page.locator('.earnings-orders li').filter({hasText:'Bestellung AB123'})).toContainText('2,50');
   await fits(driver.page);
   console.log('PASS a driver can add a PLZ to an Uber order and see its Liefergeld in Verdienst on mobile.');
   if(errors.length)throw new Error(errors.join('\n'));

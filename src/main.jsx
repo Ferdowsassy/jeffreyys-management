@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
@@ -34,6 +34,7 @@ import {ShiftCorrections} from "./shift-corrections";
 import { InstallApp } from "./install-app";
 import { useDriverLocation } from "./location-sharing";
 import {OrderQueue} from './order-queue';
+import {optimisticClaim} from './claim-order';
 import {AccountSettings,passkeyLogin} from './workspace-access';
 import {periodStats} from '../shared/accounting';
 import {PlatformBreakdown} from './operations';
@@ -305,17 +306,25 @@ function App() {
     [toast, setToast] = useState(""),
     [mobile, setMobile] = useState(false),
     [connected, setConnected] = useState(false);
+  const stateEpoch = useRef(0);
+  const ignoreInvalidateUntil = useRef(0);
+  const pendingInvalidate = useRef(0);
   const notify = useCallback((s) => {
     setToast(s);
     setTimeout(() => setToast(""), 6500);
   }, []);
   const locationSharing = useDriverLocation({user, data, send:api, ready:!loading});
   const refresh = useCallback(async () => {
+    const epoch = stateEpoch.current;
     const s = await api("session");
+    if (epoch !== stateEpoch.current) return;
     setUser(s.user);
     setAccess(s.access || null);
-    if (s.user) setData(await api("state"));
-    else setData(null);
+    if (s.user) {
+      const next = await api("state");
+      if (epoch !== stateEpoch.current) return;
+      setData(next);
+    } else setData(null);
     setLoading(false);
   }, []);
   useEffect(() => {
@@ -328,21 +337,36 @@ function App() {
     if (!user) return;
     const es = new EventSource("/api/events");
     es.onopen = () => setConnected(true);
-    es.addEventListener("invalidate", () => refresh().catch((e) => notify(e.message)));
+    es.addEventListener("invalidate", () => {
+      const wait = ignoreInvalidateUntil.current - Date.now();
+      if (wait > 0) {
+        clearTimeout(pendingInvalidate.current);
+        pendingInvalidate.current = setTimeout(() => refresh().catch((e) => notify(e.message)), wait);
+        return;
+      }
+      refresh().catch((e) => notify(e.message));
+    });
     es.onerror = () => setConnected(false);
     const timer = setInterval(
-      () =>
+      () => {
+        const epoch = stateEpoch.current;
         api("state")
-          .then(setData)
-          .catch(() => setConnected(false)),
+          .then((next) => { if (epoch === stateEpoch.current) setData(next); })
+          .catch(() => setConnected(false));
+      },
       20000,
     );
     return () => {
       es.close();
       clearInterval(timer);
+      clearTimeout(pendingInvalidate.current);
     };
   }, [user?.id]);
   const act = async (type, payload = {}) => {
+    const previous = data;
+    stateEpoch.current += 1;
+    ignoreInvalidateUntil.current = Date.now() + 1500;
+    if (type === "claimOrder") setData(current => optimisticClaim(current, user, payload));
     try {
       const response = await api("action", { type, ...payload });
       if (type === "reset") {
@@ -350,9 +374,13 @@ function App() {
         return true;
       }
       setData(response.state);
-      notify(type === "clockOut" && payload.end ? "Ausgestempelt. Die frühere Uhrzeit wartet auf Freigabe durch den Chef." : "Gespeichert.");
+      notify(type === "clockOut" && payload.end ? "Ausgestempelt. Die frühere Uhrzeit wartet auf Freigabe durch den Chef." : type === "claimOrder" ? "Bestellung übernommen." : "Gespeichert.");
       return true;
     } catch (e) {
+      if (type === "claimOrder") {
+        try { await refresh(); }
+        catch { if (previous) setData(previous); }
+      }
       notify(e.message);
       throw e;
     }
@@ -360,6 +388,7 @@ function App() {
   const go = (p) => {
     setPage(p);
     setMobile(false);
+    window.scrollTo({top:0, behavior:'instant'});
   };
   if (loading)
     return (
@@ -530,7 +559,7 @@ function App() {
             </div>
           )}
           {current==='Mein Zugang' ? <><Title title="Mein Zugang" subtitle={`Persönliche Anmeldung und Benachrichtigungen für ${user.name}.`} /><AccountSettings key={user.id} user={user} notify={notify} access={access} onChanged={refresh} /></> : current === 'Bestellungen' ? (
-            <OrderQueue user={user} data={data} act={act} />
+            <OrderQueue user={user} data={data} act={act} go={go} />
           ) : current === "Meine Arbeitszeiten" ? (
             <><Title title="Meine Arbeitszeiten" subtitle="Schichten prüfen und fehlende Zeiten melden." /><ShiftCorrections user={user} data={data} act={act} /></>
           ) : current === "Statistik" ? (
