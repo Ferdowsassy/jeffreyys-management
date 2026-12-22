@@ -4,8 +4,8 @@ import {euro} from './finance';
 import {OrderDetails,NavigationLinks,DeliveryBoard} from './order-details';
 import {orderReference} from './customer-info';
 
-export function OrderQueue({user, data, act}) {
-  const [query,setQuery]=useState(""), [payment,setPayment]=useState("all"), [busy, setBusy] = useState(false), [editing, setEditing] = useState(null), [drivers, setDrivers] = useState({});
+export function OrderQueue({user, data, act, go}) {
+  const [query,setQuery]=useState(""), [payment,setPayment]=useState("all"), [busy, setBusy] = useState(false), [claiming, setClaiming] = useState(""), [editing, setEditing] = useState(null), [drivers, setDrivers] = useState({});
   const chef = user.role === 'chef';
   const canClaim = chef || user.role==='driver';
   const allOrders=(data.availableOrders || []), search=query.trim().toLocaleLowerCase('de-DE');
@@ -16,9 +16,11 @@ export function OrderQueue({user, data, act}) {
   const onDuty = data.employees.filter(e => e.role === 'driver' && e.active && data.shifts.some(s => s.employeeId === e.id && !s.end));
   const assigned=data.orders.filter(o=>o.status==='open').sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
   async function claim(order) {
-    setBusy(true);
-    try {await act('claimOrder', {id:order.id, ...(chef ? {employeeId:drivers[order.id] || onDuty[0]?.id} : {})});}
-    catch {} finally {setBusy(false);}
+    setClaiming(order.id);
+    try {
+      await act('claimOrder', {id:order.id, ...(chef ? {employeeId:drivers[order.id] || onDuty[0]?.id} : {})});
+      if (!chef) go?.('Tour');
+    } catch {} finally {setClaiming("");}
   }
   return <>
     <Title title="Verfügbare Bestellungen" subtitle="Bestellung finden, Angaben prüfen und eine Lieferung übernehmen." />
@@ -53,7 +55,7 @@ export function OrderQueue({user, data, act}) {
               {!onDuty.length && <option value="">Kein Fahrer im Dienst</option>}
               {onDuty.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select></label>}
-            <button className="primary" disabled={busy || (chef ? !onDuty.length : !active)} onClick={() => claim(order)}>{chef ? 'Fahrer zuordnen' : 'Übernehmen'}</button>
+            <button className="primary" disabled={!!claiming || (chef ? !onDuty.length : !active)} onClick={() => claim(order)}>{claiming===order.id ? (chef ? 'Wird zugeordnet …' : 'Wird übernommen …') : chef ? 'Fahrer zuordnen' : 'Übernehmen'}</button>
           </div>}
           {chef && <button className="text-button" onClick={() => setEditing(order.id)}>Angaben bearbeiten</button>}
         </>}

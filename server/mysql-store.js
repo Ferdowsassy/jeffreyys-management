@@ -120,7 +120,7 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
     transact(fn) {
       return enqueue(async () => {
         const committed = await transaction(async (connection, meta) => {
-          const previous = await load(connection, meta), next = structuredClone(previous);
+          const previous = Number(meta.revision) === revision ? structuredClone(state) : await load(connection, meta), next = structuredClone(previous);
           const value = await fn(next);
           await persist(connection, next, previous);
           return {value, state: next, revision: Number(meta.revision) + 1};

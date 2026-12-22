@@ -50,7 +50,7 @@ try {
   await expect(card).toBeVisible();
   await card.getByRole('button',{name:'Übernehmen',exact:true}).click();
   await expect(card).toHaveCount(0);
-  expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').employeeId).toBe('leo');
+  await expect.poll(()=>app.locals.store.read().orders.find(o=>o.id==='demo-order-3').employeeId).toBe('leo');
   await chef.reload();
   await chef.locator('.sidebar').waitFor({state:'attached'});
   expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').status).toBe('open');
