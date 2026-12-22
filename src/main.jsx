@@ -383,6 +383,7 @@ function App() {
   const go = (p) => {
     setPage(p);
     setMobile(false);
+    window.scrollTo({top:0, behavior:'instant'});
   };
   if (loading)
     return (
