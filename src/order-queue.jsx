@@ -4,7 +4,7 @@ import {euro} from './finance';
 import {OrderDetails,NavigationLinks,DeliveryBoard} from './order-details';
 import {orderReference} from './customer-info';
 
-export function OrderQueue({user, data, act, go}) {
+export function OrderQueue({user, data, act}) {
   const [query,setQuery]=useState(""), [payment,setPayment]=useState("all"), [busy, setBusy] = useState(false), [claiming, setClaiming] = useState(""), [editing, setEditing] = useState(null), [drivers, setDrivers] = useState({});
   const chef = user.role === 'chef';
   const canClaim = chef || user.role==='driver';
@@ -19,7 +19,6 @@ export function OrderQueue({user, data, act, go}) {
     setClaiming(order.id);
     try {
       await act('claimOrder', {id:order.id, ...(chef ? {employeeId:drivers[order.id] || onDuty[0]?.id} : {})});
-      if (!chef) go?.('Tour');
     } catch {} finally {setClaiming("");}
   }
   return <>

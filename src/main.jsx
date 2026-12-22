@@ -559,7 +559,7 @@ function App() {
             </div>
           )}
           {current==='Mein Zugang' ? <><Title title="Mein Zugang" subtitle={`Persönliche Anmeldung und Benachrichtigungen für ${user.name}.`} /><AccountSettings key={user.id} user={user} notify={notify} access={access} onChanged={refresh} /></> : current === 'Bestellungen' ? (
-            <OrderQueue user={user} data={data} act={act} go={go} />
+            <OrderQueue user={user} data={data} act={act} />
           ) : current === "Meine Arbeitszeiten" ? (
             <><Title title="Meine Arbeitszeiten" subtitle="Schichten prüfen und fehlende Zeiten melden." /><ShiftCorrections user={user} data={data} act={act} /></>
           ) : current === "Statistik" ? (

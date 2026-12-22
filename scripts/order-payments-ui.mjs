@@ -130,6 +130,10 @@ try {
   expect((await card.boundingBox()).height).toBeLessThan(800);
   await fits(driver.page);await card.screenshot({path:tmpdir()+'/jeffreyys-order-details-mobile.png'});
   await card.getByRole('button',{name:'Übernehmen',exact:true}).click();
+  await expect(card).toHaveCount(0);
+  await expect(driver.page.getByText('Bestellung übernommen.',{exact:true})).toBeVisible();
+  await expect(driver.page.getByRole('heading',{name:'Verfügbare Bestellungen',exact:true})).toBeVisible();
+  await expect(driver.page.getByRole('heading',{name:'Meine Tour',exact:true})).toHaveCount(0);
   for(const session of [kitchen,other]) {
     await expect(session.page.locator('.delivery-board')).toHaveCount(0);
     await expect(session.page.getByRole('heading',{name:'Teststraße 12',exact:true})).toHaveCount(0);
@@ -178,6 +182,10 @@ try {
   console.log('PASS Uber PLZ, portal reference, masked telephone/access code, notes and Places-ID navigation on mobile.');
   const placeCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:'Places-ID: ChIJExamplePlace123',exact:true})});
   await placeCard.getByRole('button',{name:'Übernehmen',exact:true}).click();
+  await expect(placeCard).toHaveCount(0);
+  await expect(driver.page.getByText('Bestellung übernommen.',{exact:true})).toBeVisible();
+  await expect(driver.page.getByRole('heading',{name:'Verfügbare Bestellungen',exact:true})).toBeVisible();
+  await expect(driver.page.getByRole('heading',{name:'Meine Tour',exact:true})).toHaveCount(0);
   await nav(driver.page,'Tour');
   const delivery=driver.page.locator('.delivery-card').filter({hasText:'Bestellung AB123'});
   await delivery.getByText('Angaben ergänzen',{exact:true}).click();
