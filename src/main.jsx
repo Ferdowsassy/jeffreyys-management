@@ -348,10 +348,12 @@ function App() {
     });
     es.onerror = () => setConnected(false);
     const timer = setInterval(
-      () =>
+      () => {
+        const epoch = stateEpoch.current;
         api("state")
-          .then(setData)
-          .catch(() => setConnected(false)),
+          .then((next) => { if (epoch === stateEpoch.current) setData(next); })
+          .catch(() => setConnected(false));
+      },
       20000,
     );
     return () => {
@@ -375,7 +377,10 @@ function App() {
       notify(type === "clockOut" && payload.end ? "Ausgestempelt. Die frühere Uhrzeit wartet auf Freigabe durch den Chef." : type === "claimOrder" ? "Bestellung übernommen." : "Gespeichert.");
       return true;
     } catch (e) {
-      if (type === "claimOrder" && previous) setData(previous);
+      if (type === "claimOrder") {
+        try { await refresh(); }
+        catch { if (previous) setData(previous); }
+      }
       notify(e.message);
       throw e;
     }
