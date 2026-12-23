@@ -2,7 +2,12 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { berlinDate } from '../shared/daily-stats.js';
 import {winorderFields} from '../shared/winorder-fields.js';
-import {inferPlatform} from '../shared/platforms.js';
+import {inferPlatform, PLATFORM_IDS} from '../shared/platforms.js';
+
+const storedPlatform = (order) => {
+  const platform = inferPlatform(order);
+  return PLATFORM_IDS.has(platform) ? platform : 'other';
+};
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const list = value => value === undefined || value === '' ? [] : Array.isArray(value) ? value : [value];
@@ -199,7 +204,7 @@ export function importWinorder(state, orders, now = new Date().toISOString()) {
         }
       }
       if (existing.sourceHash === order.sourceHash) {
-        if (!existing.platform) existing.platform = inferPlatform(existing);
+        if (!existing.platform) existing.platform = storedPlatform(existing);
         results.duplicates++; continue;
       }
       // Recognize retries from both earlier parser representations. Compare source
@@ -230,7 +235,7 @@ export function importWinorder(state, orders, now = new Date().toISOString()) {
         fail('This order number was already entered manually today; the chef must resolve the duplicate', 409);
       state.orders.push({...order, id:randomUUID(), employeeId:null, shiftId:null,
         status:'available', deliveryFee:0,
-        platform:inferPlatform(order),
+        platform:storedPlatform(order),
         deliveredAt:null, importedAt:now, items:[], noAddress:false, demo:false});
       results.imported++;
     }

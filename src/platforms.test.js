@@ -24,6 +24,8 @@ test('inferPlatform reads explicit tags, receipts and WinOrder payment labels', 
   assert.equal(inferPlatform({source: 'winorder', paymentLabel: 'Online bezahlt'}), 'website');
   assert.equal(inferPlatform({payment: 'cash', noAddress: true}), 'instore');
   assert.equal(inferPlatform({}), 'other');
+  assert.equal(inferPlatform({platform: 'deliveroo', paymentLabel: 'Lieferservice Spezial'}), 'other');
+  assert.equal(inferPlatform({platform: 12, source: 'manual'}), 'other');
   assert.equal(platformId('UBER'), 'uber');
   assert.equal(platformId('unknown'), 'other');
 });

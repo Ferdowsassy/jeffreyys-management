@@ -26,17 +26,34 @@ const demo = process.env.DEMO_MODE === "true";
 let app;
 let stopping = false;
 let initialization;
+let markReady;
+let failReady;
+const ready = new Promise((resolve, reject) => {
+  markReady = resolve;
+  failReady = reject;
+});
+// Hostinger requires the port to open before initialization finishes. Hold
+// requests until the store is ready so WinOrder deliveries are not rejected
+// with 503 and dropped while the process is waking up.
 const server = createServer((request, response) => {
-  response.writeHead(503, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  response.end('{"status":"starting"}');
+  ready.then(
+    () => app(request, response),
+    () => {
+      response.writeHead(503, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      response.end('{"status":"starting"}');
+    },
+  );
 });
 server.requestTimeout = 60000;
 server.headersTimeout = 15000;
 
 async function initialize() {
+  const delay = Number(process.env.STARTUP_DELAY_MS || 0);
+  if (Number.isFinite(delay) && delay > 0)
+    await new Promise((resolve) => setTimeout(resolve, delay));
   let bootstrap;
   if (!demo) {
     let storeExists = false;
@@ -79,14 +96,14 @@ async function initialize() {
   });
 
   if (stopping) {
+    failReady(new Error("Server stopped during startup"));
     created.locals.stopEvents();
     await created.locals.close();
     return;
   }
 
   app = created;
-  server.removeAllListeners("request");
-  server.on("request", app);
+  markReady();
   console.log("Jeffrey's App: http://" + host + ":" + server.address().port);
 }
 
@@ -129,6 +146,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
 
 server.listen(port, host, () => {
   initialization = initialize().catch(async (error) => {
+    failReady(error);
     console.error(error);
     process.exitCode = 1;
     await closeServer();

@@ -33,17 +33,21 @@ export function platformId(value) {
 }
 
 export function inferPlatform(order = {}) {
-  if (typeof order.platform === 'string' && PLATFORM_IDS.has(order.platform)) return order.platform;
-  const text = [order.platform, order.paymentLabel, order.format, order.articleDescription, order.source === 'winorder' ? 'winorder' : '']
-    .filter(Boolean)
-    .join(' ');
-  if (/lieferando/i.test(text)) return 'lieferando';
-  if (/uber\s*eats|ubereats/i.test(text)) return 'uber';
-  if (/\bwolt\b/i.test(text)) return 'wolt';
-  if (/webseite|website|online shop|eigener shop/i.test(text)) return 'website';
-  if (order.source === 'winorder') return 'website';
-  if (order.noAddress === true) return 'instore';
-  return 'other';
+  try {
+    if (typeof order?.platform === 'string' && PLATFORM_IDS.has(order.platform)) return order.platform;
+    const text = [order?.platform, order?.paymentLabel, order?.format, order?.articleDescription, order?.source === 'winorder' ? 'winorder' : '']
+      .filter(Boolean)
+      .join(' ');
+    if (/lieferando/i.test(text)) return 'lieferando';
+    if (/uber\s*eats|ubereats/i.test(text)) return 'uber';
+    if (/\bwolt\b/i.test(text)) return 'wolt';
+    if (/webseite|website|online shop|eigener shop/i.test(text)) return 'website';
+    if (order?.source === 'winorder') return 'website';
+    if (order?.noAddress === true) return 'instore';
+    return 'other';
+  } catch {
+    return 'other';
+  }
 }
 
 const money = value => Math.round((Number(value) || 0) * 100) / 100;
