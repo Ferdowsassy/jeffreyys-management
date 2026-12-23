@@ -81,6 +81,10 @@ const requirePlatform = (value) => {
   if (!PLATFORM_IDS.has(value)) fail("Ungültige Plattform.");
   return value;
 };
+const storedPlatform = (value, fallback) =>
+  value === undefined || value === "" || !PLATFORM_IDS.has(value)
+    ? inferPlatform(fallback)
+    : value;
 const parseCommissions = (value, previous) => {
   const next = commissionSettings({platformCommissions: previous});
   if (value === undefined) return next;
@@ -424,7 +428,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       Object.assign(result, {address:optionalText(p.address ?? result.address ?? '', 'Adresse'), postalCode,
         city:optionalText(p.city ?? result.city ?? '', 'Ort', 100), deliveryFee,
         amount:money(p.amount, 'Betrag'), payment:p.payment,
-        platform: p.platform === undefined ? inferPlatform(result) : requirePlatform(p.platform),
+        platform: storedPlatform(p.platform, result),
         tipOnline:money(p.tipOnline ?? result.tipOnline ?? 0, 'Online-Trinkgeld'),
         tipCash:money(p.tipCash ?? result.tipCash ?? 0, 'Bar-Trinkgeld'), reviewIssues:[], status:result.employeeId ? 'open' : 'available', reviewedAt:now, reviewedBy:user.id});
       break;
@@ -474,7 +478,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
         tipCash: driver.role === "driver" ? money(p.tipCash ?? 0, "Bar-Trinkgeld") : 0,
         items: orderItems(p.items),
         noAddress,
-        platform: p.platform === undefined || p.platform === '' ? inferPlatform({...p, noAddress}) : requirePlatform(p.platform),
+        platform: storedPlatform(p.platform, {...p, noAddress}),
         demo: false,
       };
       s.orders.push(result);

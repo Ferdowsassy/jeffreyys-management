@@ -26,6 +26,9 @@ test('WinOrder parser preserves identifiers, address, totals, notes and Berlin t
     assert.equal(parseWinorder(Buffer.from(winorderSample('DATE',{timestamp:text})))[0].createdAt,expected);
   }
   assert.equal(parseWinorder(Buffer.from(winorderSample('UNKNOWN',{payment:'EC bei Lieferung'})))[0].payment,null);
+  const unknownPlatform = parseWinorder(Buffer.from(winorderSample('UNKNOWN-PLATFORM',{payment:'Lieferservice Spezial'})))[0];
+  assert.equal(unknownPlatform.payment,null);
+  assert.equal(unknownPlatform.paymentLabel,'Lieferservice Spezial');
   assert.deepEqual(parseWinorder(Buffer.from(winorderSample('PICKUP',{type:'Abholer'}))),[null]);
   assert.throws(() => parseWinorder(Buffer.from('<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><WinOrder>&x;</WinOrder>')));
   assert.throws(() => parseWinorder(Buffer.from('<WinOrder><OrderList></WinOrder>')));
@@ -116,6 +119,21 @@ test('authenticated WinOrder imports persist once, expose a safe shared queue an
   assert.equal((await request('/api/action',{type:'claimOrder',id,employeeId:'mia'},chef)).status,200);
   const persisted=JSON.parse(await readFile(dir+'/db.json','utf8')).orders.filter(o=>o.source==='winorder');
   assert.equal(persisted.length,1); assert.equal(persisted[0].employeeId,'mia');
+});
+test('WinOrder deliveries with an unknown platform are stored and listed for chef, driver and kitchen', async t => {
+  const {base, request, login, app} = await fixture(t,{winorder:credentials});
+  const send = sender(base);
+  assert.equal((await send(winorderSample('UNKNOWN-LIST',{payment:'Lieferservice Spezial'}))).status,200);
+  const unknownOrder=app.locals.store.read().orders.find(o=>o.orderNumber==='UNKNOWN-LIST');
+  assert.equal(unknownOrder.status,'available');
+  assert.ok(['lieferando','website','uber','wolt','instore','other'].includes(unknownOrder.platform));
+  const chef=await login('alex','1234'), driver=await login('leo','3456'), kitchen=await login('samira','2345');
+  for (const cookie of [chef, driver, kitchen]) {
+    const listed=(await request('/api/state',undefined,cookie)).body.availableOrders.find(o=>o.orderNumber==='UNKNOWN-LIST');
+    assert.ok(listed, 'unknown-platform delivery stays visible');
+    assert.equal(listed.platform, unknownOrder.platform);
+    assert.equal(listed.status,'available');
+  }
 });
 test('two simultaneous driver claims have one winner and only the winner can finish the delivery', async t => {
   const {base, request, login, app} = await fixture(t,{winorder:credentials});

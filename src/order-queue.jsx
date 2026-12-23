@@ -11,10 +11,10 @@ export function OrderQueue({user, data, act}) {
   const allOrders=(data.availableOrders || []), search=query.trim().toLocaleLowerCase('de-DE');
   const orders=allOrders.filter(order=>(payment==='all' || (payment==='unknown'?!['cash','online'].includes(order.payment):order.payment===payment)) &&
     [orderReference(order),order.orderNumber,order.address,order.postalCode,order.city,order.customerName].filter(Boolean).join(' ').toLocaleLowerCase('de-DE').includes(search))
-    .sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+    .sort((a,b)=>String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   const active = data.shifts.some(s => s.employeeId === user.id && !s.end);
   const onDuty = data.employees.filter(e => e.role === 'driver' && e.active && data.shifts.some(s => s.employeeId === e.id && !s.end));
-  const assigned=data.orders.filter(o=>o.status==='open').sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+  const assigned=data.orders.filter(o=>o.status==='open').sort((a,b)=>String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
   async function claim(order) {
     setClaiming(order.id);
     try {

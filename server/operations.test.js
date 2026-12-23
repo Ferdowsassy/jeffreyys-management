@@ -124,6 +124,16 @@ test('removing an employee deletes the account and leftover personal records whi
   assert.equal(state.orders.find(o => o.id === order.id).amount, amount);
   assert.equal(state.orders.find(o => o.id === order.id).employeeId, null);
 });
+test('manual orders with an unknown platform are stored as Sonstige', () => {
+  const state = seed();
+  const driver = state.employees.find(e => e.id === 'leo');
+  if (!state.shifts.some(shift => shift.employeeId === driver.id && !shift.end))
+    state.shifts.push({id:'shift-leo-platform', employeeId:driver.id, start:new Date().toISOString(), end:null, hourlyRate:driver.hourlyRate, demo:true});
+  const order = action(state, driver, {type:'addOrder', address:'Teststraße 1', postalCode:'80802', city:'München', amount:14, payment:'cash', orderNumber:'UNK-PLATFORM', platform:'deliveroo'});
+  assert.equal(order.platform, 'other');
+  assert.equal(order.status, 'open');
+  assert.equal(state.orders.some(row => row.id === order.id), true);
+});
 test('platform revenues and commissions persist with zero defaults for historical settings', () => {
   const state = seed();
   const chef = state.employees.find(e => e.role === 'chef');
