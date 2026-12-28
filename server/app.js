@@ -15,6 +15,8 @@ import {mountPasskeys,mountNotifications} from './workspace-access.js';
 import {payrollPdf} from './payroll-pdf.js';
 import {schedulePdf} from './schedule-pdf.js';
 
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const sessionKey = (token) => (token ? createHash("sha256").update(token).digest("hex") : "");
 const sessionUser = (employee) =>
   employee.role === "kitchen"
     ? {
@@ -41,7 +43,7 @@ export async function createApp({
   if (staticDir) await access(resolve(staticDir, "index.html"));
   const store = database ? await createMysqlStore(database, { demo, bootstrap }) : await createStore(dataFile, { demo, bootstrap }),
     app = express(),
-    sessions = new Map(),
+    sessions = new Map(Object.entries(await store.loadSessions()).filter(([, value]) => value?.expires > Date.now())),
     attempts = new Map(),
     clients = new Set(),
     aiLimits = new Map(),
@@ -57,9 +59,12 @@ export async function createApp({
     await store.close();
   };
   app.locals.stopEvents = () => { stopping = true; for (const c of clients) c.res.end(); };
+  const persistSessions = () => store.saveSessions(Object.fromEntries(sessions));
   const cleanup = setInterval(() => {
     const now = Date.now();
-    for (const [key, value] of sessions) if (value.expires <= now) closeSession(key);
+    let expired = false;
+    for (const [key, value] of sessions) if (value.expires <= now) { closeSessionKey(key); expired = true; }
+    if (expired) persistSessions().catch((error) => console.error("Session cleanup failed:", error.code || error.message));
     for (const map of [attempts, aiLimits, winorderLimits]) for (const [key, value] of map) if (value.until <= now) map.delete(key);
   }, 60000);
   cleanup.unref();
@@ -98,9 +103,13 @@ export async function createApp({
     next();
   });
   const currentSessionUser = (token) => {
-    const session = sessions.get(token);
+    const key = sessionKey(token);
+    const session = sessions.get(key);
     if (!session || session.expires <= Date.now()) {
-      sessions.delete(token);
+      if (session) {
+        sessions.delete(key);
+        persistSessions().catch((error) => console.error("Session cleanup failed:", error.code || error.message));
+      }
       return null;
     }
     if(session.chefId && !store.read().employees.some(e=>e.id===session.chefId && e.active && e.role==='chef' && e.pinHash===session.chefPinHash))return null;
@@ -109,10 +118,12 @@ export async function createApp({
       null
     );
   };
-  const closeSession = (token) => {
-    sessions.delete(token);
-    for (const c of clients) if (c.token === token) c.res.end();
+  const closeSessionKey = (key) => {
+    sessions.delete(key);
+    for (const c of clients) if (sessionKey(c.token) === key) c.res.end();
   };
+  const closeSession = (token) => closeSessionKey(sessionKey(token));
+  const readSession = (token) => sessions.get(sessionKey(token));
   const invalidate = () => {
     for (const c of clients) {
       if (!currentSessionUser(c.token)) c.res.end();
@@ -137,7 +148,7 @@ export async function createApp({
     req.user = currentSessionUser(req.token);
     next();
   });
-  const accessInfo=token=>sessions.get(token)?.chefId ? {access:{chefName:store.read().employees.find(e=>e.id===sessions.get(token).chefId)?.name}} : {};
+  const accessInfo=token=>readSession(token)?.chefId ? {access:{chefName:store.read().employees.find(e=>e.id===readSession(token).chefId)?.name}} : {};
   app.get("/api/session", (req, res) =>
     res.json({ user: req.user ? sessionUser(req.user) : null, ...(req.user?accessInfo(req.token):{}) }),
   );
@@ -150,11 +161,12 @@ export async function createApp({
         .map(({ id, name, role }) => ({ id, name, role })),
     }),
   );
-  const signIn=(req,res,employee,chef)=>{
+  const signIn=async(req,res,employee,chef)=>{
     if(req.token)closeSession(req.token);
     const token=randomBytes(32).toString('hex');
-    sessions.set(token,{id:employee.id,expires:Date.now()+43200000,...(chef?{chefId:chef.id,chefPinHash:chef.pinHash}:{})});
-    res.cookie('jeffreyys_session',token,{httpOnly:true,sameSite:'strict',secure:secureCookie,maxAge:43200000,path:'/'});
+    sessions.set(sessionKey(token),{id:employee.id,expires:Date.now()+SESSION_TTL_MS,...(chef?{chefId:chef.id,chefPinHash:chef.pinHash}:{})});
+    await persistSessions();
+    res.cookie('jeffreyys_session',token,{httpOnly:true,sameSite:'strict',secure:secureCookie,maxAge:SESSION_TTL_MS,path:'/'});
     res.json({user:sessionUser(employee),...accessInfo(token)});
   };
   mountPasskeys(app,{store,origin,production,signIn});
@@ -194,11 +206,12 @@ export async function createApp({
       state.audit.push({id:randomBytes(16).toString('hex'),createdAt:new Date().toISOString(),employeeId:actor.id,type:'masterLogin',targetId:target.id,demo:false});
       if(state.audit.length>10000)state.audit=state.audit.slice(-10000);
     });
-    signIn(req,res,employee,chef);
+    await signIn(req,res,employee,chef);
     }catch(error){next(error);}
   });
   app.post("/api/logout", async (req, res, next) => {
     closeSession(req.token);
+    await persistSessions();
     res.clearCookie("jeffreyys_session", { path: "/" });
     try {
       if (req.user) {
@@ -243,17 +256,17 @@ export async function createApp({
     req.user ? next() : res.status(401).json({ error: "Sign in required" }),
   );
   const notifyPush=mountNotifications(app,{store});
-  app.post('/api/account/return', (req,res,next)=>{
+  app.post('/api/account/return', async (req,res,next)=>{
     try {
-      const session=sessions.get(req.token);
+      const session=readSession(req.token);
       const chef=store.read().employees.find(e=>e.id===session?.chefId && e.active && e.role==='chef' && e.pinHash===session.chefPinHash);
       if(!chef)fail('Kein Chef-Zugang aktiv.',403);
-      signIn(req,res,chef);
+      await signIn(req,res,chef);
     }catch(error){next(error);}
   });
   app.post('/api/account/pin', credentialLimit, async(req,res,next)=>{
     try {
-      if(sessions.get(req.token)?.chefId)fail('PIN nur im eigenen Konto ändern. Der Chef kann sie unter Team zurücksetzen.',403);
+      if(readSession(req.token)?.chefId)fail('PIN nur im eigenen Konto ändern. Der Chef kann sie unter Team zurücksetzen.',403);
       const {currentPin,newPin,confirmPin}=req.body || {};
       if(typeof currentPin!=='string' || !/^\d{4,12}$/.test(currentPin) || typeof newPin!=='string' || !/^\d{4,12}$/.test(newPin))fail('Bitte eine PIN mit 4–12 Ziffern verwenden.');
       if(newPin!==confirmPin)fail('Die neuen PINs stimmen nicht überein.');
@@ -264,9 +277,10 @@ export async function createApp({
         state.audit.push({id:randomBytes(16).toString('hex'),createdAt:new Date().toISOString(),employeeId:employee.id,type:'changeOwnPin',demo:false});
         if(state.audit.length>10000)state.audit=state.audit.slice(-10000);
       });
-      for(const [token,session] of sessions)if(session.id===req.user.id || session.chefId===req.user.id)closeSession(token);
+      for(const [key,session] of sessions)if(session.id===req.user.id || session.chefId===req.user.id)closeSessionKey(key);
+      await persistSessions();
       invalidate();
-      signIn(req,res,store.read().employees.find(e=>e.id===req.user.id));
+      await signIn(req,res,store.read().employees.find(e=>e.id===req.user.id));
     }catch(error){next(error);}
   });
   app.get('/api/schedule.pdf',async(req,res,next)=>{try{
@@ -356,28 +370,32 @@ export async function createApp({
         const current = s.employees.find(
           (e) => e.id === req.user.id && e.active,
         );
-        if (!current || !sessions.has(req.token)) fail("Sign in required", 401);
-        const access=sessions.get(req.token);
+        if (!current || !sessions.has(sessionKey(req.token))) fail("Sign in required", 401);
+        const access=readSession(req.token);
         if(access?.chefId && !s.employees.some(e=>e.id===access.chefId && e.active && e.role==='chef' && e.pinHash===access.chefPinHash))fail('Chef-Zugang abgelaufen.',401);
         if (req.body.type === "reset" && !demo) fail("Demo reset disabled", 403);
         const previousAuditId=s.audit.at(-1)?.id;
         const result=action(s, current, req.body, { minPinLength: 4, returnTrip });
-        const chefId=sessions.get(req.token)?.chefId;
+        const chefId=readSession(req.token)?.chefId;
         if(chefId && s.audit.at(-1)?.id!==previousAuditId && s.audit.at(-1)?.employeeId===current.id)s.audit.at(-1).performedBy=chefId;
         return result;
       });
       const state = store.read(),
         current = state.employees.find((e) => e.id === req.user.id && e.active);
+      let revoked = false;
       if (req.body.type === "reset")
-        for (const token of sessions.keys()) closeSession(token);
+        for (const key of [...sessions.keys()]) { closeSessionKey(key); revoked = true; }
       if (req.body.type === "saveEmployee" && req.body.pin && req.body.id)
-        for (const [token, session] of sessions)
-          if ((session.id === req.body.id || session.chefId === req.body.id) && token !== req.token)
-            closeSession(token);
+        for (const [key, session] of sessions)
+          if ((session.id === req.body.id || session.chefId === req.body.id) && key !== sessionKey(req.token)) {
+            closeSessionKey(key); revoked = true;
+          }
       if (["deleteEmployee", "archiveEmployee", "deactivateEmployee"].includes(req.body.type) && req.body.id)
-        for (const [token, session] of sessions)
-          if (session.id === req.body.id || session.chefId === req.body.id)
-            closeSession(token);
+        for (const [key, session] of sessions)
+          if (session.id === req.body.id || session.chefId === req.body.id) {
+            closeSessionKey(key); revoked = true;
+          }
+      if (revoked) await persistSessions();
       invalidate();
       const type=req.body.type;
       const event=(type==='requestShiftCorrection' || (type==='clockOut' && result?.pendingCorrectionId))?{roles:['chef'],message:'Eine Zeitkorrektur wartet auf Freigabe.'}

@@ -81,6 +81,7 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
   }
   try {
     await pool.query('CREATE TABLE IF NOT EXISTS jm_metadata (id TINYINT PRIMARY KEY, settings JSON NULL, revision BIGINT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB');
+    await pool.query('CREATE TABLE IF NOT EXISTS jm_sessions (id CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY, payload JSON NOT NULL) ENGINE=InnoDB');
     for (const key of collections)
       await pool.query(`CREATE TABLE IF NOT EXISTS ${table(key)} (id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY, position INT UNSIGNED NOT NULL, payload JSON NOT NULL) ENGINE=InnoDB`);
     await pool.query('INSERT IGNORE INTO jm_metadata (id) VALUES (1)');
@@ -107,6 +108,19 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
   return {
     backend: 'mysql',
     read: () => structuredClone(state),
+    async loadSessions() {
+      const [rows] = await pool.query('SELECT id, payload FROM jm_sessions');
+      return Object.fromEntries(rows.map(row => [row.id, decode(row.payload)]));
+    },
+    saveSessions(next) {
+      return enqueue(async () => {
+        await transaction(async (connection) => {
+          await connection.query('DELETE FROM jm_sessions');
+          for (const [id, payload] of Object.entries(next))
+            await connection.execute('INSERT INTO jm_sessions (id, payload) VALUES (?, ?)', [id, JSON.stringify(payload)]);
+        });
+      });
+    },
     refresh() {
       return enqueue(async () => {
         const [rows] = await pool.query('SELECT revision FROM jm_metadata WHERE id=1');
