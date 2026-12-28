@@ -225,10 +225,24 @@ export async function createStore(file, { demo = false, bootstrap } = {}) {
       try { await directory.sync(); } finally { await directory.close(); }
     } finally { await unlink(temp).catch(e => { if (e.code !== "ENOENT") throw e; }); }
   }
+  const sessionsFile = `${file}.sessions.json`;
+  let sessions = {};
+  async function persistSessions(next) {
+    const temp = `${sessionsFile}.${randomBytes(6).toString("hex")}.tmp`;
+    const handle = await open(temp, "wx", 0o600);
+    try { await handle.writeFile(JSON.stringify(next)); await handle.sync(); }
+    finally { await handle.close(); }
+    try { await rename(temp, sessionsFile); }
+    finally { await unlink(temp).catch(e => { if (e.code !== "ENOENT") throw e; }); }
+  }
   try {
     await lock.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));
     try { state = JSON.parse(await readFile(file, "utf8")); }
     catch (e) { if (e.code !== "ENOENT") throw e; state = demo ? seed() : bootstrapState(bootstrap); }
+    try { sessions = JSON.parse(await readFile(sessionsFile, "utf8")); }
+    catch (e) { if (e.code !== "ENOENT") throw e; sessions = { sessions: {} }; }
+    if (!sessions || typeof sessions !== "object" || Array.isArray(sessions) || !sessions.sessions || typeof sessions.sessions !== "object" || Array.isArray(sessions.sessions))
+      throw new Error("Invalid store: sessions");
     state.shiftRequests ??= [];
     state.expenses ??= [];
     state.driverFuel ??= [];
@@ -239,9 +253,21 @@ export async function createStore(file, { demo = false, bootstrap } = {}) {
       if (!Array.isArray(state[key])) throw new Error(`Invalid store: ${key}`);
     if (!state.settings || !state.employees.some(e => e.active && e.role === "chef")) throw new Error("Invalid store: settings or active chef missing");
     await persist(state);
+    await persistSessions(sessions);
   } catch (e) { await release(); throw e; }
   return {
     read: () => structuredClone(state),
+    loadSessions: () => structuredClone(sessions.sessions || {}),
+    saveSessions(next) {
+      if (closed) return Promise.reject(new Error("Store closed"));
+      const result = queue.then(async () => {
+        const payload = { sessions: structuredClone(next) };
+        await persistSessions(payload);
+        sessions = payload;
+      });
+      queue = result.catch(() => {});
+      return result;
+    },
     async close() { if (closed) return queue; closed = true; await queue; await release(); },
     transact(fn) {
       if (closed) return Promise.reject(new Error("Store closed"));

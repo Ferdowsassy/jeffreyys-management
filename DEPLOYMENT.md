@@ -2,7 +2,7 @@
 
 ## Runtime
 
-Use Hostinger Node.js hosting with Node 22 or 24, build command `npm run build`, and startup file `hostinger.cjs`. Serve the built client and Express API from the same application. Deploy one serving instance because sessions and rate limits are process-local.
+Use Hostinger Node.js hosting with Node 22 or 24, build command `npm run build`, and startup file `hostinger.cjs`. Serve the built client and Express API from the same application. Deploy one serving instance because rate limits stay process-local. Login sessions are stored in MySQL as token hashes and survive Hostinger idle restarts for the 12-hour cookie lifetime.
 
 Hostinger can install dependencies with `NODE_ENV=production`, which omits development dependencies. Keep Vite, its React plugin and the OCR language packages in `dependencies`: they are required by the build before the server starts. Playwright remains a development dependency. A clean `NODE_ENV=production npm ci --omit=dev` followed by `NODE_ENV=production npm run build` must succeed.
 
@@ -26,7 +26,7 @@ DB_PASSWORD="YOUR_DATABASE_PASSWORD"
 
 Use `HTTPS_BEHIND_PROXY=true` only when the app is reachable exclusively through Hostinger's HTTPS frontend. For an ordinary reverse proxy, disable it and configure explicit `TRUST_PROXY` IPs/subnets instead.
 
-`localhost` is the managed database hostname for this verified Hostinger deployment. It is not the website domain. MySQL creates the `jm_*` InnoDB tables on startup; the database user needs CREATE, SELECT, INSERT, UPDATE, and DELETE privileges. Incomplete DB settings cause startup to fail; they never trigger file storage.
+`localhost` is the managed database hostname for this verified Hostinger deployment. It is not the website domain. MySQL creates the `jm_*` InnoDB tables on startup, including `jm_sessions` for login persistence; the database user needs CREATE, SELECT, INSERT, UPDATE, and DELETE privileges. Incomplete DB settings cause startup to fail; they never trigger file storage.
 
 For a new empty database, set `BOOTSTRAP_NAME` and `BOOTSTRAP_PIN_FILE` to a private file containing an 8–12 digit PIN. Existing MySQL databases never read or reapply this secret. `DB_CONFIG_FILE` optionally loads database settings from a mode-0600 environment file outside the application/public directory.
 

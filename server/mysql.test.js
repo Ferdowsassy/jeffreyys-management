@@ -89,4 +89,18 @@ test('real MySQL preserves migration, rolls back, survives restart and serialize
   const event=await Promise.race([reader.read(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Missing cross-process SSE')),5000).unref())]);
   assert.match(new TextDecoder().decode(event.value),/invalidate/);
   await reader.cancel();
+  server.closeAllConnections();
+  await new Promise(r => server.close(r));
+  await app.locals.close();
+  const restarted = await createApp({database:{...config,database},demo:true});
+  stores.push({close: () => restarted.locals.close()});
+  const restartedServer = restarted.listen(0,'127.0.0.1');servers.push(restartedServer);
+  await new Promise(r => restartedServer.once('listening',r));
+  const restartedBase = 'http://127.0.0.1:'+restartedServer.address().port;
+  const resumed = await fetch(restartedBase+'/api/session',{headers:{cookie:chef}});
+  assert.equal((await resumed.json()).user.id,'alex');
+  assert.equal((await fetch(restartedBase+'/api/state',{headers:{cookie:chef}})).status,200);
+  const logout = await fetch(restartedBase+'/api/logout',{method:'POST',headers:{'content-type':'application/json',cookie:chef},body:'{}'});
+  assert.equal(logout.status,200);
+  assert.equal((await fetch(restartedBase+'/api/state',{headers:{cookie:chef}})).status,401);
 });

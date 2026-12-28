@@ -35,7 +35,7 @@ export function mountPasskeys(app,{store,origin,production,signIn}) {
     const verified=await verifyAuthenticationResponse({response:req.body.response,expectedChallenge:c.challenge,expectedOrigin,expectedRPID:rpID,credential:{...p,publicKey:Buffer.from(p.publicKey,'base64url')},requireUserVerification:true});
     if(!verified.verified)fail('Passkey konnte nicht bestätigt werden.',401);
     await store.transact(s=>{const current=s.employees.find(e=>e.id===c.id && e.active)?.passkeys?.find(x=>x.id===p.id);if(!current || current.counter!==p.counter)fail('Bitte die Anmeldung wiederholen.',409);current.counter=verified.authenticationInfo.newCounter;});
-    signIn(req,res,employee);
+    await signIn(req,res,employee);
   }catch(e){next(e);}});
 }
 
