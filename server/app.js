@@ -11,7 +11,7 @@ import {resolveReceiptMaps} from "./receipt-maps.js";
 import {resolveWinorderAddresses} from './winorder-address.js';
 import {winorderCredentials, authenticateWinorder, parseWinorder, importWinorder} from "./winorder.js";
 import {createWinorderDiagnostics} from './winorder-diagnostics.js';
-import { filterState, action, fail, payroll } from "./domain.js";
+import { filterState, action, fail, payroll, locationsFor } from "./domain.js";
 import { listOrders, orderDetails, listCustomers, payrollMonth, earningsWeek, dailyReport, businessReport, revenueTrend, periodReport, exportState } from "./queries.js";
 import {mountPasskeys,mountNotifications} from './workspace-access.js';
 import {payrollPdf} from './payroll-pdf.js';
@@ -149,12 +149,11 @@ export async function createApp({
     }
   };
   const publishLocations = () => {
-    const locations = store.read().employees
-      .filter(employee => employee.active && employee.location)
-      .map(employee => ({id: employee.id, location: employee.location, returnTrip: employee.returnTrip || null}));
+    const state = store.read();
     for (const c of clients) {
-      if (!currentSessionUser(c.token)) c.res.end();
-      else c.res.write(`event: locations\ndata: ${JSON.stringify({locations})}\n\n`);
+      const user = currentSessionUser(c.token);
+      if (!user) c.res.end();
+      else c.res.write(`event: locations\ndata: ${JSON.stringify({locations: locationsFor(state, user)})}\n\n`);
     }
   };
   const databasePoll = store.refresh ? setInterval(async () => {

@@ -779,8 +779,16 @@ export function Drivers({ data }) {
   );
 }
 function Dashboard({ user, data, go, act }) {
-  const today = revenueDate(Date.now()), summary=periodStats(data,{role:'chef'},'day',today),
-    orders=summary.orders,revenue=summary.revenue,cash=summary.cash,wages=summary.wages,
+  const today = revenueDate(Date.now());
+  const [remote, setRemote] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api("daily?date=" + today).then(result => { if (alive) setRemote(result.chefDay); }).catch(() => {});
+    return () => { alive = false; };
+  }, [today, data]);
+  const local = periodStats(data,{role:'chef'},'day',today);
+  const summary = remote ? {...local, ...remote, orders: remote.sales || []} : local;
+  const orders=summary.orders,revenue=summary.revenue,cash=summary.cash,wages=summary.wages,
     food=summary.estimatedFood,fixed=summary.estimatedFixed,profit=summary.profit,
     ratio=revenue?wages/revenue*100:0;
   const buckets = Array.from({ length: 15 }, (_, i) => ({

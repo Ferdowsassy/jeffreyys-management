@@ -123,6 +123,25 @@ const requireOrderAccounting = order => {
     fail('Bitte bei der Bestellung Betrag und Zahlungsart ergänzen. Die Angaben kannst du unter Tour selbst speichern.',409);
 };
 export { payroll } from "../shared/payroll.js";
+export function locationsFor(state, user) {
+  if (!user) return [];
+  const located = (employee) => employee?.location
+    ? {id: employee.id, location: employee.location, returnTrip: employee.returnTrip || null}
+    : null;
+  if (user.role === "chef") return (state.employees || []).map(located).filter(Boolean);
+  if (user.role === "driver") {
+    const own = located((state.employees || []).find(employee => employee.id === user.id));
+    return own ? [own] : [];
+  }
+  if (user.role === "kitchen") {
+    const onDuty = new Set((state.shifts || []).filter(shift => !shift.end).map(shift => shift.employeeId));
+    return (state.employees || [])
+      .filter(employee => employee.role === "driver" && employee.active && onDuty.has(employee.id))
+      .map(located)
+      .filter(Boolean);
+  }
+  return [];
+}
 const privateTask = (t) => t.visibility === "chef" || t.text?.startsWith("Kundenreaktivierung prüfen:");
 export function filterState(state, user) {
   const s = structuredClone(state);

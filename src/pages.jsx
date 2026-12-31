@@ -17,7 +17,6 @@ import { euro, day, sum, hours, formatHours } from "./finance";
 import {StoreSettings, ReturnTripControls} from "./return-trip";
 import {ShiftApprovals} from "./shift-corrections";
 import {dailyEarnings,dayStart,shiftDate,revenueDate} from "../shared/daily-stats";
-import {periodStats} from '../shared/accounting';
 import { scanReceipt } from "./receipt-ocr";
 import { summarizeItems } from "./order-items";
 import {WinOrderSettings} from './order-queue';
@@ -237,12 +236,19 @@ export function Management({ user, data, page, act, notify, onAccess }) {
     [teamSearch,setTeamSearch]=useState(''),
     [timeView, setTimeView] = useState("day"),
     [date, setDate] = useState(today()),
-    [accessTarget,setAccessTarget]=useState(null),[accessBusy,setAccessBusy]=useState(false);
+    [accessTarget,setAccessTarget]=useState(null),[accessBusy,setAccessBusy]=useState(false),
+    [shiftFees, setShiftFees] = useState({});
   useEffect(() => {
     setEditing(null);
     setShow(false);
     setAccessTarget(null);
   }, [page]);
+  useEffect(() => {
+    if (page !== "Zeiten") return;
+    let alive = true;
+    api("daily?date=" + date).then(result => { if (alive) setShiftFees(result.shiftFees || {}); }).catch(() => { if (alive) setShiftFees({}); });
+    return () => { alive = false; };
+  }, [page, date, data]);
   const titles = {
     Geld: ["Lohnabrechnung"], Team: ["Team verwalten"], Gebiete: ["Liefergebiete"],
     Kasse: ["Bargeld"], Zeiten: ["Arbeitszeiten"], Einstellungen: ["Einstellungen"],
@@ -483,7 +489,7 @@ export function Management({ user, data, page, act, notify, onAccess }) {
               time(s.start),
               time(s.end),
               formatHours(hours(s)),
-              euro(Math.round(hours(s) * Math.round(s.hourlyRate * 100)) / 100 + sum(data.orders.filter(o => o.shiftId === s.id && o.status === "delivered"), o => o.deliveryFee)),
+              euro(Math.round(hours(s) * Math.round(s.hourlyRate * 100)) / 100 + (shiftFees[s.id] || 0)),
               <Badge
                 tone={
                   !s.end &&
