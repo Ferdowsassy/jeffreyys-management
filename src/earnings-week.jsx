@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Panel} from './main';
+import {api, Panel} from './main';
 import {euro, formatHours} from './finance';
 import {orderReference} from './customer-info';
 import {berlinDate, shiftDate, dailyEarnings} from '../shared/daily-stats';
@@ -8,17 +8,26 @@ const weekday = date => new Date(date+'T12:00:00Z').toLocaleDateString('de-DE',{
 const shortDate = date => date.slice(8)+'.'+date.slice(5,7)+'.';
 export default function EarningsWeek({user, data, date, onDateChange}) {
   const [selected, setSelected] = useState(()=>berlinDate(Date.now()));
-  const [scope, setScope] = useState(user.id);
+  const [scope, setScope] = useState(user.role === 'chef' ? 'team' : user.id);
+  const [remoteDays, setRemoteDays] = useState(null);
   const [now, setNow] = useState(Date.now());
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
   const current=date || selected, today=berlinDate(now);
   const choose=value=>{if(value){setSelected(value);onDateChange?.(value);}};
   const monday=shiftDate(current,-((new Date(current+'T12:00:00Z').getUTCDay()+6)%7));
   const employeeId=user.role==='chef' ? (scope==='team'?null:scope) : user.id;
-  const days=Array.from({length:7},(_,i)=>{
+  useEffect(() => {
+    let alive = true;
+    api('earnings-week?date=' + current + '&employeeId=' + encodeURIComponent(scope === 'team' ? 'team' : (employeeId || 'team')))
+      .then(result => { if (alive) setRemoteDays(result.days); })
+      .catch(() => { if (alive) setRemoteDays(null); });
+    return () => { alive = false; };
+  }, [current, scope, employeeId]);
+  const localDays=Array.from({length:7},(_,i)=>{
     const key=shiftDate(monday,i);
     return {date:key,...dailyEarnings(data,employeeId,key,now)};
   });
+  const days=remoteDays?.some(day => day.date === current) ? remoteDays : localDays;
   const maximum=Math.max(1,...days.map(d=>d.totalEarnings));
   const total=days.reduce((n,d)=>n+Math.round(d.totalEarnings*100),0)/100;
   const chosen=days.find(d=>d.date===current);
@@ -34,7 +43,7 @@ export default function EarningsWeek({user, data, date, onDateChange}) {
       <button className="text-button" onClick={()=>choose(today)}>Heute</button>
       {user.role==='chef' && <label>Verdienst für <select aria-label="Verdienst für" value={scope} onChange={e=>setScope(e.target.value)}>
         <option value="team">Gesamtes Team</option>
-        {data.employees.map(e=><option key={e.id} value={e.id}>{e.name}{e.id===user.id?' (ich)':''}</option>)}
+        {data.employees.filter(e => e.active !== false && !e.archived).map(e=><option key={e.id} value={e.id}>{e.name}{e.id===user.id?' (ich)':''}</option>)}
       </select></label>}
     </div>
     <div className="earnings-summary"><span>Wochenverdienst</span><strong>{euro(total)}</strong><small>Vor Bargeldabzug</small></div>

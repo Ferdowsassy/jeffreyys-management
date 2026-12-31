@@ -14,13 +14,13 @@ export function customerInfo(order) {
     email:text(address.EMail || address.Email) || text(customer.EMail || customer.Email),
     number:text(customer.CustomerNo),
     notes:[...new Set([...text(order.deliveryNotes).split('\n'),...fields.deliveryNotes.split('\n')].filter(Boolean))].join('\n'),
-    providerReference:fields.providerReference,
+    providerReference:fields.providerReference || text(order.providerReference),
   };
 }
 
 export function orderReference(value) {
   const number=value && typeof value==='object'
-    ? winorderFields(value.winorderDetails).providerReference || text(value.orderNumber)
+    ? winorderFields(value.winorderDetails).providerReference || text(value.providerReference) || text(value.orderNumber)
     : text(value);
   if (/^\{?[0-9a-f]{8}-[0-9a-f-]{27}\}?$/i.test(number)) return number.replace(/[{}]/g,'').slice(0,8);
   return number.length>24 ? number.slice(0,16)+'…'+number.slice(-4) : number || '—';

@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
+import {unlockTeam} from './ui-team.mjs';
 
 const dir=await mkdtemp(tmpdir()+'/jeffreyys-order-returns-');
 const app=await createApp({demo:true,dataFile:dir+'/state.json'});
@@ -18,6 +19,7 @@ async function login(name,pin) {
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
+  await unlockTeam(page);
   await page.getByRole('button',{name:new RegExp(name)}).click();
   await page.getByLabel('PIN',{exact:true}).fill(pin);
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();
@@ -30,13 +32,18 @@ try {
   for (const page of [driver,kitchen]) await expect(page.locator('.completed-order-returns')).toHaveCount(0);
   const returns=chef.locator('.completed-order-returns');
   await returns.locator('summary').click();
-  await expect(returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true})).toHaveCount(2);
+  await returns.getByLabel('Von').fill('2020-01-01');
+  await expect(returns.getByRole('button',{name:/Bestellung DEMO-/})).toHaveCount(2);
   await returns.getByLabel('Mitarbeiter filtern').selectOption('mia');
-  await expect(returns.getByRole('heading',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  await expect(returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  await returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
   await expect(returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true})).toHaveCount(1);
   await returns.getByLabel('Zugestellte Bestellung suchen').fill('no-match');
   await expect(returns.getByText('Keine passenden zugestellten Bestellungen.')).toBeVisible();
   await returns.getByLabel('Zugestellte Bestellung suchen').fill('DEMO-099');
+  await expect(returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  if (!(await returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true}).count()))
+    await returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
   chef.once('dialog',dialog=>dialog.dismiss());
   await returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true}).click();
   expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').status).toBe('delivered');

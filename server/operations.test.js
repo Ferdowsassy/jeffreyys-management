@@ -123,6 +123,7 @@ test('removing an employee deletes the account and leftover personal records whi
   }
   assert.equal(state.orders.find(o => o.id === order.id).amount, amount);
   assert.equal(state.orders.find(o => o.id === order.id).employeeId, null);
+  assert.equal(state.orders.find(o => o.id === order.id).driverRemoved, true);
 });
 test('manual orders with an unknown platform are stored as Sonstige', () => {
   const state = seed();

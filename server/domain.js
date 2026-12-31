@@ -5,6 +5,7 @@ import { safeEmployee, hashPin, seed } from "./store.js";
 import {absenceNames} from '../shared/schedule.js';
 import {monthlyPayroll} from '../shared/accounting.js';
 import {berlinDate} from '../shared/daily-stats.js';
+import {compactOrder, driverLabel, isOperationalOrder} from '../shared/order-view.js';
 import {COMMISSION_PLATFORMS, PLATFORM_IDS, commissionSettings, inferPlatform} from '../shared/platforms.js';
 export const cents = (value) => Math.round(value * 100);
 const euros = (value) => Math.round(value) / 100;
@@ -131,11 +132,23 @@ export function filterState(state, user) {
   // Personal fuel records never enter chef exports, business expenses or payroll.
   s.driverFuel = user.role === "driver" ? (s.driverFuel || []).filter(entry => entry.employeeId === user.id) : [];
   s.payroll = payroll(state);
-  s.availableOrders = s.orders.filter(o => ['available', 'review'].includes(o.status));
+  const monthNow = today().slice(0, 7);
+  s.monthPayroll = state.employees
+    .filter(employee => user.role === 'chef' || employee.id === user.id)
+    .map(employee => ({employeeId: employee.id, ...monthlyPayroll(employee, state, monthNow)}));
+  s.orderHistory = {total: s.orders.length, delivered: s.orders.filter(o => o.status === 'delivered').length};
+  s.availableOrders = s.orders.filter(o => ['available', 'review'].includes(o.status)).map(compactOrder);
+  if (user.role === 'kitchen') {
+    s.availableOrders = s.availableOrders.map(order => ({
+      ...order,
+      items: (order.items || []).map(({unitPrice, ...item}) => item),
+    }));
+  }
   s.deliveryBoard = user.role==='chef' ? s.orders.filter(o=>o.source==='winorder' && (o.status==='open' || (o.status==='delivered' && o.deliveredAt && berlinDate(o.deliveredAt)===today())))
-    .map(({id,orderNumber,employeeId,status,createdAt,claimedAt,deliveredAt,address,postalCode,city,amount,payment,paymentLabel,customerName,customerPhone,deliveryNotes,articleDescription,winorderDetails,reviewIssues,source})=>
-      ({id,orderNumber,employeeId,status,createdAt,claimedAt,deliveredAt,address,postalCode,city,amount,payment,paymentLabel,customerName,customerPhone,deliveryNotes,articleDescription,winorderDetails,reviewIssues,source,
-        driverName:state.employees.find(e=>e.id===employeeId)?.name || 'Nicht zugeordnet'})) : [];
+    .map(order => ({...compactOrder(order), driverName: driverLabel(state.employees, order)})) : [];
+  s.orders = s.orders.filter(order => isOperationalOrder(order, state)).map(compactOrder);
+  if (user.role === 'chef') s.audit = (s.audit || []).slice(-50);
+  delete s.settings.teamAccessCode;
   s.settings.routingConfigured = !!(s.settings.geoapifyApiKey || process.env.GEOAPIFY_API_KEY);
   delete s.settings.geoapifyApiKey;
   delete s.settings.googleMapsBrowserKey;
@@ -147,7 +160,10 @@ export function filterState(state, user) {
   s.expenses = (s.expenses || []).map(({attachment,...expense})=>({...expense,hasAttachment:!!attachment}));
   s.salaryPayments = s.salaryPayments || [];
   s.platformDays = s.platformDays || [];
-  if (user.role === "chef") return s;
+  if (user.role === "chef") {
+    s.settings.teamAccessCode = state.settings.teamAccessCode;
+    return s;
+  }
   s.audit = [];
   s.expenses = [];
   s.platformDays = [];
@@ -336,7 +352,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       if(s.shifts.some(x=>x.employeeId===e.id && !x.end) || s.orders.some(x=>x.employeeId===e.id && x.status==='open')) fail('Bitte zuerst die laufende Schicht und offene Lieferungen abschließen.',409);
       if(e.role==='chef' && e.active && s.employees.filter(x=>x.role==='chef' && x.active).length<=1) fail('Mindestens ein aktiver Chef muss erhalten bleiben.');
       if (p.type === 'archiveEmployee') {
-        e.active=false;e.archived=true;delete e.passkeys;delete e.pushSubscriptions;
+        e.active=false;e.archived=true;delete e.passkeys;delete e.pushSubscriptions;delete e.location;delete e.returnTrip;
         break;
       }
       s.employees = s.employees.filter(employee => employee.id !== e.id);
@@ -347,19 +363,24 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
         if (order.employeeId === e.id) {
           order.employeeId = null;
           order.shiftId = null;
+          order.driverRemoved = true;
         }
         for (const field of ['assignedBy', 'reviewedBy', 'cancelledBy']) {
           if (order[field] === e.id) delete order[field];
         }
       }
       for (const [rows, field] of [[s.salaryPayments, 'recordedBy'], [s.handoffs, 'confirmedBy'], [s.shiftRequests, 'reviewedBy']]) {
-        for (const row of rows) if (row[field] === e.id) delete row[field];
+        for (const row of rows || []) if (row[field] === e.id) delete row[field];
       }
       for (const row of s.audit) {
         for (const field of ['employeeId', 'previousEmployeeId', 'performedBy', 'targetId']) {
           if (row[field] === e.id) row[field] = null;
         }
+        if (row.details && typeof row.details === 'object') {
+          for (const field of Object.keys(row.details)) if (row.details[field] === e.id || row.details[field] === e.name) delete row.details[field];
+        }
       }
+      auditDetails = {employeeRemoved: true};
       break;
     }
     case 'restoreEmployee':
@@ -375,13 +396,16 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       requireRole(user, 'driver', 'chef');
       result = lookup(s.orders, p.id);
       if (!(result.status==='available' || (result.source==='winorder' && result.status==='review')) || result.employeeId) fail('Diese Bestellung wurde bereits übernommen oder abgeschlossen.', 409);
-      const driverId = user.role === 'chef' ? text(p.employeeId, 'Fahrer') : user.id;
+      if (result.reviewIssues?.length) fail('Bitte zuerst die fehlenden Angaben ergänzen.', 409);
+      const driverId = user.role === 'chef' ? (p.employeeId ? text(p.employeeId, 'Fahrer') : user.id) : user.id;
       const driver = lookup(s.employees, driverId);
-      if (!driver.active || driver.role !== 'driver') fail('Bitte einen aktiven Fahrer wählen.', 409);
+      const selfChef = user.role === 'chef' && driver.id === user.id && driver.role === 'chef';
+      if (!driver.active || (driver.role !== 'driver' && !selfChef)) fail('Bitte einen aktiven Fahrer wählen.', 409);
       const shift = s.shifts.find(x => x.employeeId === driverId && !x.end);
       if (!shift) fail('Bitte zuerst einstempeln, um eine Bestellung zu übernehmen.', 409);
       Object.assign(result, {employeeId:driverId, shiftId:shift.id, status:'open', claimedAt:now,
         deliveryFee:deliveryFeeFor(s, result, today())});
+      delete result.driverRemoved;
       break;
     }
     case "cancelOrder": {
@@ -512,12 +536,32 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       break;
     }
     case "saveOrderTips": {
-      requireRole(user, "chef");
+      requireRole(user, "chef", "driver");
       result = owned(lookup(s.orders, p.id), user);
-      if (!['open', 'delivered'].includes(result.status) || !s.employees.some(e => e.id === result.employeeId && e.role === 'driver'))
+      if (!['open', 'delivered'].includes(result.status) || !s.employees.some(e => e.id === result.employeeId && (e.role === 'driver' || e.role === 'chef')))
         fail("Trinkgeld ist nur für zugeordnete Fahrerbestellungen möglich.", 409);
-      const tipOnline = money(p.tipOnline, "Online-Trinkgeld"), tipCash = money(p.tipCash, "Bar-Trinkgeld");
+      const tipCash = money(p.tipCash ?? result.tipCash ?? 0, "Bar-Trinkgeld");
+      const tipOnline = user.role === 'chef' ? money(p.tipOnline ?? result.tipOnline ?? 0, "Online-Trinkgeld") : (result.tipOnline || 0);
       Object.assign(result, {tipOnline, tipCash});
+      break;
+    }
+    case "undoDelivered": {
+      requireRole(user, "driver", "chef");
+      result = owned(lookup(s.orders, p.id), user);
+      if (result.status !== 'delivered' || result.completionSource === 'clockOut') fail('Diese Zustellung kann nicht zurückgenommen werden.', 409);
+      if (!result.deliveredAt || Date.now() - Date.parse(result.deliveredAt) > 120000) fail('Die Zustellung kann nur kurz danach zurückgenommen werden.', 409);
+      if (!s.shifts.some(shift => shift.id === result.shiftId && !shift.end)) fail('Die Schicht ist bereits beendet.', 409);
+      result.status = 'open';
+      result.deliveredAt = null;
+      delete result.completionSource;
+      break;
+    }
+    case "setKitchenReady": {
+      requireRole(user, "kitchen", "chef");
+      result = lookup(s.orders, p.id);
+      if (!['available', 'review', 'open'].includes(result.status)) fail('Diese Bestellung ist nicht mehr in der Küche.', 409);
+      result.kitchenReady = p.ready !== false;
+      result.kitchenReadyAt = result.kitchenReady ? now : null;
       break;
     }
     case "saveDriverFuel": {
@@ -754,7 +798,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       break;
     }
     case "startReturnTrip": {
-      requireRole(user, "driver");
+      requireRole(user, "driver", "chef");
       const shift = s.shifts.find(x => x.employeeId === user.id && !x.end);
       if (!returnTrip || !shift || returnTrip.shiftId !== shift.id || Date.now()-Date.parse(returnTrip.startedAt)>30000) fail("Bitte einstempeln und die Rückfahrt erneut starten.",409);
       const store = s.settings.store;
@@ -771,7 +815,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
     }
     case "finishReturnTrip":
     case "cancelReturnTrip":
-      requireRole(user, "driver");
+      requireRole(user, "driver", "chef");
       delete employee().returnTrip;
       break;
     case "saveSettings":
@@ -872,7 +916,11 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
     case "reset":
       requireRole(user, "chef");
       if (p.confirmation !== "RESET") fail("Type RESET to confirm");
-      Object.assign(s, seed());
+      {
+        const teamAccessCode = s.settings?.teamAccessCode;
+        Object.assign(s, seed());
+        if (teamAccessCode) s.settings.teamAccessCode = teamAccessCode;
+      }
       break;
     case "saveLocation": {
       requireRole(user, "driver", "chef");
@@ -904,6 +952,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
     type: p.type,
     employeeId: user.id,
     targetId: p.type === "deleteEmployee" ? null : result?.id || p.id || null,
+    ...(p.type === "deleteEmployee" ? {employeeRemoved: true} : {}),
     createdAt: now,
     demo: false,
   });

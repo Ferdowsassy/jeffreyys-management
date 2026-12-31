@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { bootstrapState, seed } from './store.js';
+import { migrateState } from './migrate.js';
 
 export const collections = ['employees', 'orders', 'shifts', 'schedule', 'zones', 'tasks', 'handoffs', 'audit', 'shiftRequests', 'expenses', 'salaryPayments', 'driverFuel', 'platformDays'];
 const table = key => `jm_${key}`;
@@ -52,7 +53,7 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
     validate(next);
     return next;
   }
-  async function persist(connection, next, previous) {
+  async function persist(connection, next, previous, {allowOrderRemoval = false} = {}) {
     validate(next);
     for (const key of collections) {
       const old = new Map((previous?.[key] || []).map((row, position) => [row.id, {payload: JSON.stringify(row), position}]));
@@ -62,6 +63,8 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
           await connection.execute(`INSERT INTO ${table(key)} (id, position, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE position=VALUES(position), payload=VALUES(payload)`, [row.id, position, payload]);
         old.delete(row.id);
       }
+      if (key === 'orders' && old.size && !allowOrderRemoval)
+        throw new Error('Refusing to delete order rows');
       for (const id of old.keys()) await connection.execute(`DELETE FROM ${table(key)} WHERE id=?`, [id]);
     }
     await connection.execute('UPDATE jm_metadata SET settings=?, revision=revision+1 WHERE id=1', [JSON.stringify(next.settings)]);
@@ -100,10 +103,22 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
       next.salaryPayments ??= [];
       next.driverFuel ??= [];
       next.platformDays ??= [];
+      migrateState(next, {demo});
       await persist(connection, next);
       return {state: next, revision: Number(meta.revision) + 1};
     });
     state = loaded.state; revision = loaded.revision;
+    const probe = structuredClone(state);
+    if (migrateState(probe, {demo})) {
+      await transaction(async (connection, meta) => {
+        const previous = await load(connection, meta);
+        const next = structuredClone(previous);
+        migrateState(next, {demo});
+        await persist(connection, next, previous);
+      });
+      const refreshed = await transaction(async (connection, meta) => ({state: await load(connection, meta), revision: Number(meta.revision)}));
+      state = refreshed.state; revision = refreshed.revision;
+    }
   } catch (error) { await pool.end(); throw error; }
   return {
     backend: 'mysql',
@@ -131,16 +146,35 @@ export async function createMysqlStore(config, {demo = false, bootstrap, initial
         return changed;
       });
     },
-    transact(fn) {
+    transact(fn, {allowOrderRemoval = false} = {}) {
       return enqueue(async () => {
         const committed = await transaction(async (connection, meta) => {
           const previous = Number(meta.revision) === revision ? structuredClone(state) : await load(connection, meta), next = structuredClone(previous);
           const value = await fn(next);
-          await persist(connection, next, previous);
+          migrateState(next, {demo});
+          await persist(connection, next, previous, {allowOrderRemoval});
           return {value, state: next, revision: Number(meta.revision) + 1};
         });
         state = committed.state; revision = committed.revision;
         return committed.value;
+      });
+    },
+    updateEmployeeLocation(employeeId, location) {
+      return enqueue(async () => {
+        const committed = await transaction(async (connection, meta) => {
+          const previous = Number(meta.revision) === revision ? structuredClone(state) : await load(connection, meta);
+          const next = structuredClone(previous);
+          const employee = next.employees.find(item => item.id === employeeId);
+          if (!employee) throw new Error('Record not found');
+          if (location) employee.location = location;
+          else delete employee.location;
+          const payload = JSON.stringify(employee);
+          const position = next.employees.findIndex(item => item.id === employeeId);
+          await connection.execute(`INSERT INTO ${table('employees')} (id, position, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE position=VALUES(position), payload=VALUES(payload)`, [employee.id, position, payload]);
+          await connection.execute('UPDATE jm_metadata SET settings=?, revision=revision+1 WHERE id=1', [JSON.stringify(next.settings)]);
+          return {state: next, revision: Number(meta.revision) + 1};
+        });
+        state = committed.state; revision = committed.revision;
       });
     },
     async close() { if (closed) return queue; closed = true; await queue; await pool.end(); },

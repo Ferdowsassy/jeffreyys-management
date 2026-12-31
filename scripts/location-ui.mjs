@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
+import {unlockTeam} from './ui-team.mjs';
 
 const dir = await mkdtemp(tmpdir() + '/jeffreyys-location-');
 const evidence = tmpdir() + '/jeffreyys-evidence';
@@ -29,6 +30,7 @@ async function session(name,pin,options = {}) {
     if (response.url().endsWith('/api/action') && response.status() >= 400) responses.push({name,status:response.status(),request:response.request().postDataJSON(),body:await response.json().catch(() => null)});
   });
   await page.goto(base);
+  await unlockTeam(page);
   await page.getByRole('button',{name:new RegExp(name)}).click();
   await page.getByLabel('PIN',{exact:true}).fill(pin);
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();
@@ -51,7 +53,7 @@ try {
     await expect(viewer.page.locator('[data-location-status="leo"]')).toContainText('Live');
     await viewer.page.evaluate(() => {window.firstDriverMap = document.querySelector('.live-driver-map');});
   }
-  await navigate(driver.page,'Plan');
+  await navigate(driver.page,'Stundenplan');
   await expect(driver.page.getByRole('button',{name:'Standortfreigabe stoppen'})).toBeVisible();
   await driver.context.setGeolocation({latitude:48.145,longitude:11.589,accuracy:15});
   for (const viewer of [chef,kitchen]) {
@@ -92,7 +94,7 @@ try {
   await chef.page.clock.setFixedTime(new Date(Date.now() + 135000));
   await chef.page.clock.runFor(6000);
   await expect(marker(chef.page)).toHaveCount(0);
-  await navigate(driver.page,'Schicht');
+  await navigate(driver.page,'Meine Schicht');
   driver.page.once('dialog',dialog => dialog.accept());
   await driver.page.getByRole('button',{name:'Ausstempeln',exact:true}).click();
   await expect(marker(kitchen.page)).toHaveCount(0);

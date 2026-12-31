@@ -27,7 +27,7 @@ test('AI coach sends only records inside the requested period', async (t) => {
       { id:'outside-shift', employeeId:'leo', start:'2026-08-10T11:00:00.000Z', end:'2026-08-10T13:00:00.000Z', hourlyRate:100, demo:false },
     ];
     state.handoffs = [];
-  });
+  }, {allowOrderRemoval: true});
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(async () => {

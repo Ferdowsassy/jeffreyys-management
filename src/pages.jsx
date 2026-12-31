@@ -29,10 +29,31 @@ import {MonthlyPayroll, Expenses, Customers, TimeMonthChart, RevenueTrend, Platf
 import {PLATFORMS} from '../shared/platforms';
 import {ClockOut} from './workspace-access';
 import {OrderTipEditor} from './driver-money';
+import {driverLabel} from '../shared/order-view.js';
+import {monthlyPayroll} from '../shared/accounting.js';
 import {HomeShortcuts} from './everyday-tools';
 const today = () => day(Date.now());
 const person = (data, id) =>
-  data.employees.find((e) => e.id === id)?.name || "Unbekannt";
+  data.employees.find((e) => e.id === id)?.name || (id ? "Gelöschter Mitarbeiter" : "Nicht zugeordnet");
+const auditNames = {
+  clockIn:'Eingestempelt', clockOut:'Ausgestempelt', claimOrder:'Bestellung übernommen', delivered:'Zugestellt',
+  addOrder:'Bestellung erfasst', cancelOrder:'Bestellung storniert', assignOrder:'Fahrer geändert',
+  archiveEmployee:'Mitarbeiter archiviert', deleteEmployee:'Mitarbeiter entfernt', restoreEmployee:'Mitarbeiter wiederhergestellt',
+  saveEmployee:'Mitarbeiter gespeichert', saveSchedule:'Dienstplan gespeichert', deleteSchedule:'Dienstplan gelöscht',
+  copyWeek:'Vorwoche übernommen', saveSettings:'Einstellungen gespeichert', saveLocation:'Standort aktualisiert',
+  masterLogin:'Chef-Zugang geöffnet', changeOwnPin:'Eigene PIN geändert', reviewImportedOrder:'Bestellangaben ergänzt',
+  returnDeliveredOrder:'Zustellung zurückgeholt', recordSalaryPayment:'Gehalt ausgezahlt', undoDelivered:'Zustellung zurückgenommen',
+  setKitchenReady:'Küchenstatus geändert', saveOrderTips:'Trinkgeld gespeichert',
+};
+const auditLabel = type => auditNames[type] || type || 'Aktion';
+const auditDetails = (entry, data) => {
+  if (entry.employeeRemoved || entry.type === 'deleteEmployee') return 'Ein Mitarbeiter wurde entfernt.';
+  if (entry.type === 'masterLogin') return `${person(data, entry.employeeId)} → ${person(data, entry.targetId)}`;
+  if (entry.type === 'changeOwnPin') return person(data, entry.employeeId);
+  if (entry.performedBy) return `Chef ${person(data, entry.performedBy)} im Konto ${person(data, entry.employeeId)}`;
+  const who = entry.employeeId ? person(data, entry.employeeId) : '';
+  return who || '—';
+};
 const time = (d) =>
   d
     ? new Date(d).toLocaleTimeString("de-DE", {
@@ -108,7 +129,7 @@ export function Schedule({ user, data, act }) {
     d.setUTCDate(d.getUTCDate() + i);
     return day(d);
   });
-  const scheduled = data.schedule.filter(s => days.includes(s.date) && (role === "all" || data.employees.find(e => e.id === s.employeeId)?.role === role)).sort((a,b) => (a.start || '').localeCompare(b.start || ''));
+  const scheduled = data.schedule.filter(s => days.includes(s.date) && data.employees.find(e => e.id === s.employeeId && e.active !== false && !e.archived) && (role === "all" || data.employees.find(e => e.id === s.employeeId)?.role === role)).sort((a,b) => (a.start || '').localeCompare(b.start || ''));
   const cost = sum(scheduled, s=>scheduleHours(s)*(data.employees.find(e=>e.id===s.employeeId)?.hourlyRate || 0));
   return (
     <>
@@ -148,9 +169,10 @@ export function Schedule({ user, data, act }) {
         {user.role === "chef" && (
           <button
             className="secondary"
-            onClick={() =>
-              act("copyWeek", { weekStart: days[0] }).catch(() => {})
-            }
+            onClick={() => {
+              if (!confirm("Vorwoche in diese Woche übernehmen? Bestehende Einträge bleiben erhalten.")) return;
+              act("copyWeek", { weekStart: days[0] }).catch(() => {});
+            }}
           >
             Vorwoche übernehmen
           </button>
@@ -197,7 +219,7 @@ function OrderTable({ orders, data }) {
       rows={orders.map((o) => [
         <span title={o.orderNumber}>{orderReference(o)}</span>,
         o.noAddress ? "Ohne Adresse · "+(o.postalCode ? "PLZ "+o.postalCode : "Pauschale") : <>{o.address}{o.source==='winorder' && <details><summary>Bestelldetails</summary><OrderDetails order={o} role="driver" /><div className="row navigation-actions"><NavigationLinks order={o} /></div></details>}</>,
-        person(data, o.employeeId),
+        driverLabel(data.employees, o),
         euro(o.amount),
         o.payment === "cash" ? "Bar" : "Online",
         PLATFORMS.find(p => p.id === inferPlatform(o))?.label || "Sonstige",
@@ -238,8 +260,8 @@ export function Management({ user, data, page, act, notify, onAccess }) {
         <div className="toolbar">
           <label>Mitarbeiter suchen<input type="search" value={teamSearch} onChange={e=>setTeamSearch(e.target.value)} placeholder="Name oder Telefon" /></label>
           <label>Rolle <select aria-label="Teamrolle" value={teamRole} onChange={e => setTeamRole(e.target.value)}>
-            <option value="all">Alle Mitarbeiter</option><option value="archived">Entfernte Mitarbeiter</option>
-            {Object.entries(roleName).map(([role, label]) => <option key={role} value={role}>{label} ({data.employees.filter(e => !e.archived && e.role === role).length})</option>)}
+            <option value="all">Aktives Team</option><option value="archived">Archivierte Mitarbeiter</option>
+            {Object.entries(roleName).map(([role, label]) => <option key={role} value={role}>{label} ({data.employees.filter(e => !e.archived && e.active !== false && e.role === role).length})</option>)}
           </select></label>
           <button className="primary" onClick={openNew}>
             <Plus size={17} />
@@ -302,16 +324,16 @@ export function Management({ user, data, page, act, notify, onAccess }) {
             <div className="row"><button className="primary" disabled={accessBusy}>Konto öffnen</button><button type="button" className="secondary" disabled={accessBusy} onClick={()=>setAccessTarget(null)}>Abbrechen</button></div>
           </form>
         </Panel>}
-        <Panel title="Teamübersicht" subtitle="Bearbeiten: persönliche Daten, Rolle und PIN zurücksetzen. Eigene PIN ändern: Mein Zugang.">
+        <Panel title="Teamübersicht" subtitle="Archivieren pausiert das Konto. Entfernen löscht die Person und ihre Lohnabrechnung dauerhaft. Bestellungen und Umsatz bleiben erhalten.">
           <Table
             headers={["Name", "Rolle", "Telefon", "Stundenlohn", "Status", "Aktion"]}
-            rows={data.employees.filter(e => (teamRole === "archived" ? e.archived : !e.archived && (teamRole === "all" || e.role === teamRole)) && (e.name+' '+(e.phone || '')).toLocaleLowerCase('de-DE').includes(teamSearch.toLocaleLowerCase('de-DE'))).map((e) => [
+            rows={data.employees.filter(e => (teamRole === "archived" ? e.archived : !e.archived && e.active !== false && (teamRole === "all" || e.role === teamRole)) && (e.name+' '+(e.phone || '')).toLocaleLowerCase('de-DE').includes(teamSearch.toLocaleLowerCase('de-DE'))).map((e) => [
               <strong>{e.name}</strong>,
               roleName[e.role],
               e.phone || "—",
               euro(e.hourlyRate),
               <Badge tone={e.active !== false ? "green" : ""}>
-                {e.archived ? 'Entfernt' : e.active !== false ? "Aktiv" : "Pausiert"}
+                {e.archived ? 'Archiviert' : e.active !== false ? "Aktiv" : "Pausiert"}
               </Badge>,
               <div className="row">
                 {e.active && e.id!==user.id && <button className="text-button" onClick={()=>{setAccessTarget(e);setShow(false);window.scrollTo({top:0,behavior:'smooth'});}}>Konto öffnen</button>}
@@ -326,15 +348,15 @@ export function Management({ user, data, page, act, notify, onAccess }) {
                 </button>
                 <button className="text-button" disabled={e.id===user.id} onClick={()=>{
                   if(e.archived)act('restoreEmployee',{id:e.id}).catch(()=>{});
-                  else if(confirm(e.name+' vorübergehend archivieren? Das Konto bleibt im System, Abrechnungen bleiben erhalten.'))act('archiveEmployee',{id:e.id}).catch(()=>{});
+                  else if(confirm(e.name+' archivieren? Das ist eine vorübergehende Pause. Die Person verschwindet aus Anmeldung, Dienstplan, Disposition, Filtern und der täglichen Teamliste. Lohnabrechnung bleibt gespeichert und kommt nach Wiederherstellen zurück.'))act('archiveEmployee',{id:e.id}).catch(()=>{});
                 }}>{e.archived ? 'Wiederherstellen' : 'Archivieren'}</button>
                 <button className="text-button" disabled={e.id===user.id} onClick={async ()=>{
-                  if (!confirm(e.name+' entfernen und vollständig aus dem System löschen? Konto, Anmeldung, Dienstplan, Arbeitszeiten, Zeitkorrekturen, Tankbuch, Bargeldübergaben und Gehaltszahlungen werden gelöscht. Dadurch ändern sich frühere Personalabrechnungen. Bestellungen bleiben ohne Mitarbeiterzuordnung erhalten.')) return;
+                  if (!confirm(e.name+' endgültig entfernen? Das kann nicht rückgängig gemacht werden. Konto, PIN, Anmeldung, Telefon, Schichten, Dienstplan, Zeitkorrekturen, Tankbuch, Übergaben und die gesamte Lohnabrechnung dieser Person werden gelöscht. Bestellungen und Umsatz bleiben erhalten und erscheinen als „Gelöschter Mitarbeiter“.')) return;
                   try {
                     await act('deleteEmployee',{id:e.id});
                     if (editing?.id===e.id) { setEditing(null); setShow(false); }
                     if (accessTarget?.id===e.id) setAccessTarget(null);
-                  } catch { /* act displays the server error */ }
+                  } catch (error) { notify(error.message || 'Entfernen nicht möglich. Bitte zuerst die laufende Schicht und offene Lieferungen abschließen.'); }
                 }}>{e.archived ? 'Endgültig löschen' : 'Entfernen'}</button>
               </div>,
             ])}
@@ -414,7 +436,7 @@ export function Management({ user, data, page, act, notify, onAccess }) {
         </Panel>
       </>
     );
-  if (page === "Einstellungen") body = <><WinOrderSettings data={data} /><StoreSettings data={data} act={act} notify={notify} /></>;
+  if (page === "Einstellungen") body = <><Panel title="Teamcode" subtitle="Geräte brauchen diesen Code einmal, bevor die Namensliste erscheint. Gib ihn nur an dein Team weiter."><p><strong>{data.settings.teamAccessCode || '—'}</strong></p></Panel><WinOrderSettings data={data} /><StoreSettings data={data} act={act} notify={notify} /></>;
   if (page === "Finanzen")
     body = (<><Expenses data={data} act={act} />
       <PlatformRevenues data={data} act={act} />
@@ -523,8 +545,8 @@ export function Management({ user, data, page, act, notify, onAccess }) {
               .reverse()
               .map((a) => [
                 new Date(a.at || a.createdAt).toLocaleString("de-DE"),
-                ({masterLogin:'Chef-Zugang geöffnet',changeOwnPin:'Eigene PIN geändert'})[a.type] || a.type || a.action,
-                a.type==='masterLogin' ? `${person(data,a.employeeId)} → ${person(data,a.targetId)}` : a.type==='changeOwnPin' ? person(data,a.employeeId) : a.performedBy ? `Chef ${person(data,a.performedBy)} im Konto ${person(data,a.employeeId)}` : JSON.stringify(a.details || a.changes || {}),
+                auditLabel(a.type || a.action),
+                auditDetails(a, data),
               ])}
           />
         </Panel>
@@ -616,15 +638,23 @@ export function Driver({ user, data, page, act, notify, go }) {
     [scanPhoto, setScanPhoto] = useState(''),
     [tick, setTick] = useState(0);
   useEffect(()=>()=>{if(scanPhoto)URL.revokeObjectURL(scanPhoto);},[scanPhoto]);
-  const personalPay = calculatePayroll({...data, employees:data.employees.filter(e => e.id === user.id)})[0];
+  const monthNow = day(Date.now()).slice(0,7);
+  const self = data.employees.find(e => e.id === user.id);
+  const personalPay = data.monthPayroll?.find(row => row.employeeId === user.id) || (self ? monthlyPayroll(self, data, monthNow) : {balance:0, retained:0});
   const active = data.shifts.find((s) => s.employeeId === user.id && !s.end);
   useEffect(() => {
     const t = setInterval(() => setTick((t) => t + 1), 30000);
     return () => clearInterval(t);
   }, []);
+  const [receiptDay, setReceiptDay] = useState(() => revenueDate(Date.now()));
+  const [pastReceipts, setPastReceipts] = useState(null);
   const orders = data.orders.filter((o) => o.employeeId === user.id && o.status !== "cancelled"),
     open = orders.filter((o) => o.status === "open"),
-    todays = orders.filter((o) => day(o.createdAt) === today());
+    todays = (receiptDay === revenueDate(Date.now()) ? orders : (pastReceipts || [])).filter((o) => revenueDate(o.createdAt) === receiptDay || revenueDate(o.deliveredAt || o.createdAt) === receiptDay);
+  useEffect(() => {
+    if (receiptDay === revenueDate(Date.now())) { setPastReceipts(null); return; }
+    api('orders?day=' + receiptDay + '&limit=50').then(result => setPastReceipts(result.orders || [])).catch(() => setPastReceipts([]));
+  }, [receiptDay]);
   const fields = [
     { name: "orderNumber", label: "Bestellnummer", required: false },
     { name: "address", label: "Straße & Hausnummer", required: false },
@@ -684,11 +714,11 @@ export function Driver({ user, data, page, act, notify, go }) {
   }
   return (
     <>
-      {user.role === "driver" && (
+      {(user.role === "driver" || user.role === "chef") && (
         <Title
           title={
             page === "Schicht"
-              ? "Meine Schicht"
+              ? (user.role === "chef" ? "Selbst ausliefern" : "Meine Schicht")
               : page === "Tour"
                 ? "Meine Tour"
                 : page === "Belege"
@@ -702,7 +732,6 @@ export function Driver({ user, data, page, act, notify, go }) {
           }
         />
       )}{" "}
-      {page==='Schicht' && go && <HomeShortcuts user={user} data={data} go={go} />}
       {user.role === "kitchen" && page === "Verdienst" && <Title title="Mein Verdienst" subtitle="Deine Arbeitszeit und dein Verdienst nach Monat." />}
       {page === "Schicht" && (
         <>
@@ -721,18 +750,18 @@ export function Driver({ user, data, page, act, notify, go }) {
                 {formatHours(active ? hours(active) : 0)}
                 <span>Arbeitszeit</span>
               </div>
-              {(user.role === "driver" || user.role === "kitchen") && (
+              {(user.role === "driver" || user.role === "kitchen" || user.role === "chef") && (
                 <div className="shift-clock">
                   {euro(dailyEarnings(data, user.id, active ? day(active.start) : today()).totalEarnings)}
                   <span>{active ? 'Schichttag '+day(active.start) : 'Heute verdient'} · vor Bargeldabzug</span>
-                  <small>Auszahlung gesamt: {euro(personalPay.payout)} · Bargeld bei dir: {euro(personalPay.retainedCash)}</small>
+                  <small>Offen diesen Monat: {euro(personalPay.balance)} · Bargeld bei dir: {euro(personalPay.retained)}</small>
                 </div>
               )}
-              <ClockOut active={active} act={act} />
+              <ClockOut active={active} act={act} summary={active ? `Feierabend-Abrechnung\nZugestellt: ${orders.filter(o => o.status==='delivered' && o.shiftId===active.id).length}\nBar kassiert: ${euro(sum(orders.filter(o => o.shiftId===active.id && o.payment==='cash' && o.status==='delivered'), o => o.amount))}\nTrinkgeld: ${euro(sum(orders.filter(o => o.shiftId===active.id), o => (o.tipOnline||0)+(o.tipCash||0)))}\nOffene Lieferungen werden beim Ausstempeln als zugestellt markiert.` : ''} />
             </div>
           {user.role === "driver" && <details className="shift-help"><summary>Was passiert beim Ausstempeln?</summary><p>Offene Lieferungen werden als zugestellt markiert. Bargeld bleibt immer bei dir und wird automatisch von deiner Auszahlung abgezogen. Du musst nichts abgeben. Bei „Früher ausgestempelt?“ muss der Chef die frühere Uhrzeit freigeben.</p></details>}
           </Panel>
-          {user.role === "driver" && (
+          {(user.role === "driver" || user.role === "chef") && (
             <div className="quick-actions">
               <button className="primary" onClick={() => setForm(!form)}>
                 <Plus size={18} />
@@ -753,18 +782,16 @@ export function Driver({ user, data, page, act, notify, go }) {
           )}
         </>
       )}
-      {user.role === "driver" && ["Schicht", "Tour"].includes(page) && <ReturnTripControls user={user} data={data} act={act} notify={notify} />}
-      {(page === "Belege" || page === "Tour") && (
+      {page==='Schicht' && go && <HomeShortcuts user={user} data={data} go={go} />}
+      {page === "Belege" && (
         <div className="toolbar">
           <span>
-            {page === "Belege"
-              ? `${euro(sum(todays, (o) => o.amount))} Gesamt · ${euro(
-                  sum(
-                    todays.filter((o) => o.payment === "cash"),
-                    (o) => o.amount,
-                  ),
-                )} Bar`
-              : null}
+            {`${euro(sum(todays, (o) => o.amount))} Gesamt · ${euro(
+              sum(
+                todays.filter((o) => o.payment === "cash"),
+                (o) => o.amount,
+              ),
+            )} Bar`}
           </span>
           <div className="row">
             <label className="secondary file-button"><Camera size={17} />{scanBusy ? 'Beleg wird gelesen …' : 'Beleg fotografieren'}<input type="file" accept="image/*" capture="environment" disabled={scanBusy} onChange={e=>{photo(e.target.files[0]);e.target.value='';}} /></label>
@@ -773,6 +800,80 @@ export function Driver({ user, data, page, act, notify, go }) {
         </div>
       )}
       {scanBusy && <div className="notice" role="status" aria-live="polite">{scanStatus} · Das Foto bleibt auf deinem Gerät.</div>}
+      {page === "Belege" && (
+        <Panel title="Deine Belege" subtitle="Der Umsatztag endet um 02:00 Uhr.">
+          <div className="toolbar">
+            <button className="secondary" onClick={() => setReceiptDay(revenueDate(Date.now()))}>Heute</button>
+            <button className="secondary" onClick={() => setReceiptDay(shiftDate(revenueDate(Date.now()), -1))}>Gestern</button>
+            <label>Datum<input type="date" value={receiptDay} max={revenueDate(Date.now())} onChange={event => event.target.value && setReceiptDay(event.target.value)} /></label>
+          </div>
+          <div className="receipt-cards">{todays.map(order => <article className="history-row" key={order.id}>
+            <strong>Bestellung {orderReference(order)}</strong>
+            <span>{order.noAddress ? 'Ohne Adresse' : order.address}</span>
+            <span>{euro(order.amount)}</span>
+            <span>{order.payment === 'cash' ? 'Bar' : 'Online'}</span>
+            {order.source === 'winorder' && <details><summary>Bestelldetails</summary><OrderDetails order={order} role="driver" /></details>}
+          </article>)}</div>
+          {!todays.length && <Empty>Keine Belege an diesem Tag.</Empty>}
+        </Panel>
+      )}
+      {page === "Tour" && (
+        <>
+          <div className="delivery-grid">
+            {open.map((o, i) => (
+              <Panel
+                key={o.id}
+                className="delivery-card"
+                title={i + 1 + ". " + (o.address || "Ohne Adresse")}
+                subtitle={o.postalCode + " " + (o.city || "")}
+                action={
+                  <Badge tone={o.payment === "online" ? "green" : "orange"}>
+                    {o.payment === "cash" ? "Bar kassieren" : o.payment==='online' ? "Online bezahlt" : 'Zahlungsart ergänzen'}
+                  </Badge>
+                }
+              >
+                <div className="delivery-amount">
+                  {o.amount===null ? 'Betrag fehlt' : euro(o.amount)}
+                  <small>
+                    <span title={o.orderNumber}>Bestellung {orderReference(o)}</span> · Liefergeld{" "}
+                    {euro(o.deliveryFee)}
+                  </small>
+                </div>
+                {o.kitchenReady && <p className="notice">Abholbereit</p>}
+                <OrderTipEditor order={o} act={act} canEdit={user.role==='chef' || user.role==='driver'} chef={user.role==='chef'} />
+                {o.source === 'winorder' && <OrderDetails order={o} role="driver" act={act} canCorrect />}
+                <div className="row navigation-actions">
+                  <NavigationLinks order={o} />
+                </div>
+                <div className="row delivery-complete">
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      act("delivered", { id: o.id }).then(() => notify?.("Zugestellt. Innerhalb kurzer Zeit unter Tour rückgängig möglich.")).catch(() => {});
+                    }}
+                  >
+                    <Check size={17} />
+                    Zugestellt
+                  </button>
+                </div>
+                {o.source === 'winorder' && <>
+                  <details className="delivery-options"><summary>Weitere Optionen</summary><button className="text-button" onClick={() => act('releaseOrder',{id:o.id}).catch(() => {})}>Bestellung freigeben</button></details>
+                </>}
+              </Panel>
+            ))}
+          </div>
+          {!open.length && <Empty>Alles zugestellt. Gute Fahrt zurück!</Empty>}
+          {orders.filter(o => o.status==='delivered' && o.completionSource!=='clockOut' && o.deliveredAt && Date.now()-Date.parse(o.deliveredAt)<120000).map(o => <button key={o.id} className="secondary" onClick={() => act('undoDelivered',{id:o.id}).catch(()=>{})}>Zustellung {orderReference(o)} rückgängig</button>)}
+          {(user.role === "driver" || user.role === "chef") && open.length === 0 && <ReturnTripControls user={user} data={data} act={act} notify={notify} />}
+          <div className="toolbar">
+            <span />
+            <div className="row">
+              <label className="secondary file-button"><Camera size={17} />{scanBusy ? 'Beleg wird gelesen …' : 'Beleg fotografieren'}<input type="file" accept="image/*" capture="environment" disabled={scanBusy} onChange={e=>{photo(e.target.files[0]);e.target.value='';}} /></label>
+              <button className="primary" onClick={() => setForm(!form)}><Plus size={17} />Beleg erfassen</button>
+            </div>
+          </div>
+        </>
+      )}
       {form && (
         <Panel
           action={<button className="text-button" disabled={scanBusy} onClick={() => {setForm(false);setReceipt({});setScan(null);setScanPhoto('');}}>Abbrechen</button>}
@@ -805,58 +906,6 @@ export function Driver({ user, data, page, act, notify, go }) {
           />
         </Panel>
       )}
-      {page === "Belege" && (
-        <Panel title="Deine Belege heute">
-          <OrderTable data={data} orders={todays} />
-        </Panel>
-      )}
-      {page === "Tour" && (
-        <>
-          <div className="delivery-grid">
-            {open.map((o, i) => (
-              <Panel
-                key={o.id}
-                className="delivery-card"
-                title={i + 1 + ". " + (o.address || "Ohne Adresse")}
-                subtitle={o.postalCode + " " + (o.city || "")}
-                action={
-                  <Badge tone={o.payment === "online" ? "green" : "orange"}>
-                    {o.payment === "cash" ? "Bar kassieren" : o.payment==='online' ? "Online bezahlt" : 'Zahlungsart ergänzen'}
-                  </Badge>
-                }
-              >
-                <div className="delivery-amount">
-                  {o.amount===null ? 'Betrag fehlt' : euro(o.amount)}
-                  <small>
-                    <span title={o.orderNumber}>Bestellung {orderReference(o)}</span> · Liefergeld{" "}
-                    {euro(o.deliveryFee)}
-                  </small>
-                </div>
-                <OrderTipEditor order={o} act={act} canEdit={user.role==='chef'} />
-                {o.source === 'winorder' && <OrderDetails order={o} role="driver" act={act} canCorrect />}
-                <div className="row navigation-actions">
-                  <NavigationLinks order={o} />
-                </div>
-                <div className="row delivery-complete">
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      act("delivered", { id: o.id }).catch(() => {})
-                    }
-                  >
-                    <Check size={17} />
-                    Zugestellt
-                  </button>
-                </div>
-                {o.source === 'winorder' && <>
-                  <details className="delivery-options"><summary>Weitere Optionen</summary><button className="text-button" onClick={() => act('releaseOrder',{id:o.id}).catch(() => {})}>Bestellung freigeben</button></details>
-                </>}
-              </Panel>
-            ))}
-          </div>
-          {!open.length && <Empty>Alles zugestellt. Gute Fahrt zurück!</Empty>}
-        </>
-      )}
       {page === "Verdienst" && (
         <Payroll
           personal
@@ -874,38 +923,44 @@ export function Driver({ user, data, page, act, notify, go }) {
     </>
   );
 }
-export function Analytics({ data, notify, act }) {
+export function Analytics({ data, notify, act, user }) {
   const [period, setPeriod] = useState("week"),
     [offset, setOffset] = useState(0),
     [coach, setCoach] = useState(null),
     [busy, setBusy] = useState(false);
-  const [itemOrder, setItemOrder] = useState(""), [items, setItems] = useState([]);
-  const length = {week: 7, month: 30, quarter: 90, year: 365}[period];
+  const [itemOrder, setItemOrder] = useState(""), [items, setItems] = useState([]), [orderQuery, setOrderQuery] = useState(''), [orderHits, setOrderHits] = useState([]);
+  const [report, setReport] = useState(null), [previous, setPrevious] = useState(null);
+  const length = {day: 1, week: 7, month: 30, quarter: 90, year: 365}[period];
   const last=shiftDate(revenueDate(Date.now()),offset*length),first=shiftDate(last,1-length);
   const start=new Date(dayStart(first)),end=new Date(dayStart(shiftDate(last,1))-1);
-  const prevStart=new Date(dayStart(shiftDate(first,-length))),prevEnd=new Date(dayStart(first)-1);
-  const calc = (a,b) => {
-    const first=day(a),last=shiftDate(day(b),1);
-    const result=periodStats(data,{role:'chef'},'range',{first,end:last,from:dayStart(first),to:dayStart(last)});
-    return {os:result.orders,revenue:result.revenue,count:result.orders.length,average:result.orders.length?result.revenue/result.orders.length:0,wages:result.wages,ratio:result.revenue?result.wages/result.revenue*100:0,profit:result.profit};
-  };
-  const a = calc(start, end),
-    b = calc(prevStart, prevEnd),
-    areas = {};
-  const articles = summarizeItems(a.os);
-  a.os.forEach((o) => {
-    const key = o.postalCode || "Ohne Adresse";
-    areas[key] = (areas[key] || 0) + o.amount;
-  });
+  const prevFirst=shiftDate(first,-length), prevLast=shiftDate(first,-1);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      api('reports?from=' + first + '&to=' + shiftDate(last, 1)),
+      api('reports?from=' + prevFirst + '&to=' + shiftDate(prevLast, 1)),
+    ]).then(([current, prior]) => { if (alive) { setReport(current); setPrevious(prior); } }).catch(error => notify?.(error.message));
+    return () => { alive = false; };
+  }, [first, last, prevFirst, prevLast, data]);
+  useEffect(() => {
+    if (!orderQuery.trim()) { setOrderHits([]); return; }
+    const timer = setTimeout(() => api('orders?q=' + encodeURIComponent(orderQuery.trim()) + '&limit=20').then(result => setOrderHits(result.orders || [])).catch(() => setOrderHits([])), 200);
+    return () => clearTimeout(timer);
+  }, [orderQuery]);
+  const a = report ? {revenue: report.revenue, count: report.count, average: report.average, wages: report.wages, ratio: report.revenue ? report.wages / report.revenue * 100 : 0, profit: report.profit} : {revenue:0,count:0,average:0,wages:0,ratio:0,profit:0};
+  const b = previous ? {revenue: previous.revenue, count: previous.count, average: previous.average, wages: previous.wages, ratio: previous.revenue ? previous.wages / previous.revenue * 100 : 0, profit: previous.profit} : a;
+  const areas = report?.areas || {};
+  const articles = report?.articles || [];
   return (
     <>
       <Title
-        title="Nicht raten. Besser wissen."
-        subtitle="Vergleiche, Muster und Zahlen aus deinem Betrieb."
+        title="Analyse & Berichte"
+        subtitle="Ein Zeitraum für Umsatz, Kosten und Vergleiche."
       />
       <div className="toolbar">
         <div className="segmented">
           {[
+            ["day", "Heute"],
             ["week", "7 Tage"],
             ["month", "30 Tage"],
             ["quarter", "90 Tage"],
@@ -944,9 +999,11 @@ export function Analytics({ data, notify, act }) {
           </button>
         </div>
       </div>
-      <RevenueTrend data={data} />
+      <Panel title="Umsatz im gewählten Zeitraum" subtitle="Derselbe Zeitraum wie die Vergleiche darunter. Umsatztag 02:00 bis 02:00.">
+        <div className="daily-stat-grid">{[['Umsatz', euro(a.revenue)], ['Bestellungen', a.count], ['Personal', euro(a.wages)], ['Gewinn (geschätzt)', euro(a.profit)]].map(([label, value]) => <div className="daily-stat" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
+      </Panel>
       <Panel title="Umsatz nach Plattform" subtitle="Lieferando, Webseite, Uber Eats, Wolt sowie Vor Ort und Sonstige.">
-        <PlatformBreakdown rows={periodStats(data,{role:'chef'},'range',{first,end:shiftDate(last,1),from:dayStart(first),to:dayStart(shiftDate(last,1))}).byPlatform} />
+        <PlatformBreakdown rows={report?.byPlatform || []} />
       </Panel>
       <Panel title="Im Vergleich zum vorherigen Zeitraum">
         <Table
@@ -965,11 +1022,12 @@ export function Analytics({ data, notify, act }) {
           ])}
         />
       </Panel>
-      <Panel title="Verkaufte Artikel" subtitle={`${a.os.filter(o => o.status === "delivered" && o.items?.length).length} von ${a.os.filter(o => o.status === "delivered").length} zugestellten Bestellungen mit Artikeln · Nur erfasste Artikel im gewählten Zeitraum`}>
+      <Panel title="Verkaufte Artikel" subtitle={`${report?.deliveredWithItems || 0} von ${report?.deliveredCount || 0} zugestellten Bestellungen mit Artikeln · Nur erfasste Artikel im gewählten Zeitraum`}>
         <Table headers={["Artikel", "Anzahl", "Stückpreis", "Artikelumsatz"]} rows={articles.map(item => [item.name,item.quantity,item.minPrice === item.maxPrice ? euro(item.minPrice) : `${euro(item.minPrice)}–${euro(item.maxPrice)}`,euro(item.revenue)])} />
         <details className="article-capture"><summary>Artikel einer Bestellung erfassen oder korrigieren</summary>
           <form onSubmit={async e => {e.preventDefault();try {await act("saveOrderItems", {id:itemOrder,items:numericItems(items)});setItemOrder("");setItems([]);} catch {}}}>
-            <label>Bestellung <select aria-label="Bestellung" required value={itemOrder} onChange={e => {setItemOrder(e.target.value);setItems(data.orders.find(o => o.id === e.target.value)?.items || []);}}><option value="">Bestellung wählen</option>{[...data.orders].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(o => <option value={o.id} key={o.id}>{day(o.createdAt)} · {o.orderNumber} · {person(data,o.employeeId)}</option>)}</select></label>
+            <label>Bestellung suchen<input aria-label="Bestellung suchen" value={orderQuery} onChange={e => setOrderQuery(e.target.value)} placeholder="Bestellnummer oder Adresse" /></label>
+            {orderHits.map(order => <button type="button" className="text-button" key={order.id} onClick={() => {setItemOrder(order.id); setItems(order.items || []);}}>{order.orderNumber} · {order.address || 'Ohne Adresse'} · {driverLabel(data.employees, order)}</button>)}
             {itemOrder && <><ItemsEditor items={items} onChange={setItems} /><button className="primary">Artikel speichern</button></>}
           </form>
         </details>
@@ -986,27 +1044,12 @@ export function Analytics({ data, notify, act }) {
         <Panel title="Fahrer im Vergleich">
           <Table
             headers={["Fahrer", "Lieferungen", "Umsatz", "Ø Min."]}
-            rows={data.employees
-              .filter((e) => e.role === "driver")
-              .map((e) => {
-                const os = a.os.filter((o) => o.employeeId === e.id),
-                  del = os.filter((o) => o.deliveredAt && o.completionSource !== "clockOut");
-                return [
-                  e.name,
-                  os.length,
-                  euro(sum(os, (o) => o.amount)),
-                  del.length
-                    ? (
-                        sum(
-                          del,
-                          (o) =>
-                            (new Date(o.deliveredAt) - new Date(o.createdAt)) /
-                            60000,
-                        ) / del.length
-                      ).toFixed(0)
-                    : "—",
-                ];
-              })}
+            rows={(report?.drivers || []).map(driver => [
+                  driver.name,
+                  driver.deliveries,
+                  euro(driver.revenue),
+                  driver.averageMinutes == null ? "—" : driver.averageMinutes.toFixed(0),
+                ])}
           />
         </Panel>
       </div>
@@ -1016,15 +1059,7 @@ export function Analytics({ data, notify, act }) {
       >
         <Table
           headers={["Tag", "Umsatz"]}
-          rows={["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"].map((name, i) => [
-            name,
-            euro(
-              sum(
-                a.os.filter((o) => new Date(revenueDate(o.createdAt)+'T12:00:00Z').getUTCDay() === i),
-                (o) => o.amount,
-              ),
-            ),
-          ])}
+          rows={(report?.weekdays || []).map(row => [row.name, euro(row.revenue)])}
         />
       </Panel>
       <Panel

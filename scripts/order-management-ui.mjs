@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
+import {unlockTeam} from './ui-team.mjs';
 
 const dir=await mkdtemp(tmpdir()+'/jeffreyys-order-returns-');
 const app=await createApp({demo:true,dataFile:dir+'/state.json'});
@@ -18,6 +19,7 @@ async function login(name,pin) {
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
+  await unlockTeam(page);
   await page.getByRole('button',{name:new RegExp(name)}).click();
   await page.getByLabel('PIN',{exact:true}).fill(pin);
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();
@@ -34,7 +36,9 @@ try {
   }
   const completed=chef.locator('.completed-order-returns');
   await completed.locator('summary').click();
-  const card=completed.locator('.panel').filter({has:chef.getByRole('heading',{name:'Bestellung DEMO-099',exact:true})}).last();
+  await completed.getByLabel('Von').fill('2020-01-01');
+  await completed.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
+  const card=completed.locator('.history-row').filter({has:chef.getByRole('button',{name:'Bestellung DEMO-099',exact:true})});
   await card.getByRole('combobox').first().selectOption('leo');
   await card.getByRole('combobox').nth(1).selectOption('demo-shift-leo');
   chef.once('dialog',d=>d.accept());
@@ -43,9 +47,13 @@ try {
   expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').status).toBe('delivered');
   await chef.setViewportSize({width:390,height:844});
   expect(await chef.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
-  chef.once('dialog',async d=>{await d.accept('Doppelt erfasst');chef.once('dialog',d=>d.accept());});
+  if (!(await card.getByRole('button',{name:'Bestellung stornieren',exact:true}).count()))
+    await completed.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
+  const onCancelDialog = async dialog => { if (dialog.type() === 'prompt') await dialog.accept('Doppelt erfasst'); else await dialog.accept(); };
+  chef.on('dialog', onCancelDialog);
   await card.getByRole('button',{name:'Bestellung stornieren',exact:true}).click();
-  await expect(card).toHaveCount(0);
+  chef.off('dialog', onCancelDialog);
+  await expect(completed.getByRole('button',{name:'Bestellung DEMO-099',exact:true})).toHaveCount(0);
   expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').status).toBe('cancelled');
   await driver.locator('.sidebar').getByRole('button',{name:'Meine Schicht',exact:true}).click();
   await driver.getByRole('button',{name:'Früher ausgestempelt?',exact:true}).click();
@@ -55,7 +63,7 @@ try {
   await driver.getByLabel('Tatsächliches Schichtende (Gerätezeit)').fill(endValue);
   await driver.getByRole('button',{name:'Ausstempeln und Freigabe anfragen',exact:true}).click();
   await expect(driver.getByRole('button',{name:'Jetzt einstempeln',exact:true})).toBeVisible();
-  await expect(chef.getByText(/Zeitkorrektur-Anfrage\(n\) warten/)).toBeVisible();
+  await expect(chef.getByText(/Zeitkorrektur-Anfrage\(n\)/)).toBeVisible();
   await chef.setViewportSize({width:1440,height:900});
   await chef.locator('.sidebar').getByRole('button',{name:'Arbeitszeiten',exact:true}).click();
   await expect(chef.getByText('Früher ausgestempelt · Die aktuelle Ausstempelzeit gilt bis zur Genehmigung.')).toBeVisible();

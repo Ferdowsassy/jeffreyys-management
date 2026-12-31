@@ -44,7 +44,11 @@ test('only chef can edit driver-order tips and invalid amounts do not alter reco
   action(s,chef,{type:'saveOrderTips',id:order.id,tipOnline:3.25,tipCash:2});
   assert.equal(order.tipOnline,3.25);
   assert.throws(()=>action(s,mia,{type:'saveOrderTips',id:order.id,tipOnline:99,tipCash:0}),e=>e.status===403);
-  for(const employee of [driver,s.employees.find(e=>e.role==='kitchen')])assert.throws(()=>action(s,employee,{type:'saveOrderTips',id:order.id,tipOnline:99,tipCash:0}),e=>e.status===403);
+  action(s,driver,{type:'saveOrderTips',id:order.id,tipOnline:99,tipCash:4});
+  assert.equal(order.tipOnline,3.25);
+  assert.equal(order.tipCash,4);
+  assert.throws(()=>action(s,s.employees.find(e=>e.role==='kitchen'),{type:'saveOrderTips',id:order.id,tipOnline:99,tipCash:0}),e=>e.status===403);
+  assert.throws(()=>action(s,mia,{type:'saveOrderTips',id:order.id,tipCash:1}),e=>e.status===403);
   for(const value of [-1,NaN,Infinity,'2',100001])assert.throws(()=>action(s,chef,{type:'saveOrderTips',id:order.id,tipOnline:value,tipCash:0}));
   assert.equal(order.tipOnline,3.25);
   action(s,chef,{type:'saveOrderTips',id:order.id,tipOnline:4,tipCash:0});

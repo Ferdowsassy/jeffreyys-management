@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react';
-import {Panel,Empty,Form,roleName} from './main';
+import {api,Panel,Empty,Form,roleName,Title} from './main';
 import {euro,day,hours,formatHours,sum,payroll} from './finance';
 import {berlinDate,revenueDate,shiftDate,dailyEarnings,shiftsById,orderWorkDate} from '../shared/daily-stats';
 import {periodRange,periodStats} from '../shared/accounting';
@@ -26,15 +26,19 @@ export function MonthlyPayroll({data,user,personal=false,act}) {
     if (!paymentDialog.current?.open) paymentDialog.current?.showModal();
     paymentDialog.current?.querySelector('input[name="amount"]')?.focus();
   },[payment?.requestId]);
-  const employees=data.employees.filter(e=>personal ? e.id===user.id : !e.archived || data.shifts.some(s=>s.employeeId===e.id && day(s.start).startsWith(month)) || (data.salaryPayments || []).some(p=>p.employeeId===e.id && p.month===month));
-  const rows=employees.map(e=>({e,...payroll(e,data,month)}));
-  const shiftIndex=shiftsById(data.shifts);
+  const [remote,setRemote]=useState(null);
+  useEffect(()=>{let alive=true;api('payroll-month?month='+month).then(result=>{if(alive)setRemote(result);}).catch(()=>{if(alive)setRemote(null);});return()=>{alive=false;};},[month, data]);
+  const payrollData=remote ? {...data, orders: remote.orders, shifts: remote.shifts} : data;
+  const employees=(remote?.rows || []).map(row=>({...(data.employees.find(e=>e.id===row.employeeId) || {id:row.employeeId,name:row.name,role:row.role}), ...row}));
+  const rows=remote ? employees.filter(e=>personal ? e.id===user.id : e.role!=='chef' || e.hours>0 || e.fees>0).map(e=>({e, ...e})) : data.employees.filter(e=>personal ? e.id===user.id : e.active!==false && !e.archived).map(e=>({e,...payroll(e,payrollData,month)}));
+  const shiftIndex=shiftsById(payrollData.shifts);
   const selectMonth=m=>{setMonth(m);setPayment(null);setError('');};
   const exportCsv=()=>save('abrechnung-'+month+'.csv','\ufeff'+[['Name','Rolle','Arbeitszeit','Lohn','Liefergeld','Online-Trinkgeld','Bar-Trinkgeld (erhalten)','Bar kassiert','Frühere bestätigte Bargeldrückgabe','Bargeldabzug','Auszahlung vor Zahlungen','Ausgezahlt','Offen'],...rows.map(r=>[r.e.name,roleName[r.e.role],formatHours(r.hours),r.wages,r.fees,r.onlineTips,r.cashTips,r.cash,r.returned,r.retained,r.payout,r.paid,r.balance])].map(r=>r.map(csvCell).join(';')).join('\n'),'text/csv');
   return <>
     <EarningsWeek user={user} data={data} />
     <div className="toolbar"><MonthPicker value={month} onChange={selectMonth} label="Abrechnungsmonat" /><div className="row"><button className="secondary" onClick={exportCsv}>CSV exportieren</button><a className="secondary" href={'/api/payroll.pdf?month='+month+(personal?'&employeeId='+encodeURIComponent(user.id):'')} download>Monat als PDF speichern</a></div></div>
-    <Panel title={personal?'Dein Monatsverdienst':'Monatsabrechnung'} subtitle="Lohn + Liefergeld + Online-Trinkgeld − einbehaltenes Bargeld − bereits ausgezahltes Gehalt = noch offen. Bar-Trinkgeld ist bereits bei dir. Barzahlungen werden automatisch nach Zustellung verrechnet. Keine Bargeldübergabe oder Chef-Bestätigung erforderlich.">
+    <Panel className="payroll-month" title={personal?'Dein Monatsverdienst':'Monatsabrechnung'} subtitle="Lohn + Liefergeld + Online-Trinkgeld − einbehaltenes Bargeld − bereits ausgezahltes Gehalt = noch offen. Bar-Trinkgeld ist bereits bei dir. Barzahlungen werden automatisch nach Zustellung verrechnet. Keine Bargeldübergabe oder Chef-Bestätigung erforderlich.">
+      {!personal && <div className="payroll-cards">{rows.map(r=><article className="payroll-card" key={r.e.id}><strong>{r.e.name}</strong><span>{formatHours(r.hours)}</span><span>Bargeld {euro(r.retained)}</span><span>Offen {euro(r.balance)}</span><button className="secondary" disabled={r.balance<=0 || month>monthNow()} onClick={()=>{setPayment({...r,requestId:crypto.randomUUID()});setError('');}}>Auszahlung erfassen</button></article>)}</div>}
       {personal ? rows.map(r=><div className="personal-earnings" key={r.e.id}><p className="earnings-owner">{r.e.name} · {month}</p>{[['Arbeitszeit',formatHours(r.hours)],['Stundenlohn gesamt',euro(r.wages)],['Liefergeld',euro(r.fees)],['Online-Trinkgeld · wird ausgezahlt',euro(r.onlineTips)],['Bar-Trinkgeld · bereits erhalten',euro(r.cashTips)],['Verdienst inkl. Trinkgeld',euro(r.totalEarnings)],['Bar kassiert',euro(r.cash)],...(r.returned ? [['Frühere bestätigte Bargeldrückgabe',euro(r.returned)]] : []),['Bargeldabzug',euro(r.retained)],['Auszahlung vor Zahlungen',euro(r.payout)],['Bereits ausgezahlt',euro(r.paid)],['Noch offen',euro(r.balance)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>) : <DataTable headers={['Mitarbeiter','Arbeitszeit','Lohn','Liefergeld','Online-Trinkgeld','Bar-Trinkgeld','Bargeldabzug','Ausgezahlt','Noch offen','Aktion']}>
         {rows.map(r=><tr key={r.e.id}><td><button className="text-button" onClick={()=>setDetail(detail===r.e.id?null:r.e.id)}>{r.e.name}</button><small>{roleName[r.e.role]}</small></td><td>{formatHours(r.hours)}</td><td>{euro(r.wages)}</td><td>{euro(r.fees)}</td><td>{euro(r.onlineTips)}</td><td>{euro(r.cashTips)}</td><td>{euro(r.retained)}</td><td>{euro(r.paid)}</td><td><strong>{euro(r.balance)}</strong>{r.balance<0 && <small>Bargeld übersteigt Verdienst</small>}</td><td><div className="row"><a className="text-button" href={'/api/payroll.pdf?month='+month+'&employeeId='+encodeURIComponent(r.e.id)} download>PDF</a><button className="secondary" disabled={r.balance<=0 || month>monthNow()} onClick={()=>{setPayment({...r,requestId:crypto.randomUUID()});setError('');}}>Auszahlung erfassen</button></div></td></tr>)}
         <tr className="total-row"><td>Gesamt</td><td>{formatHours(sum(rows,r=>r.hours))}</td><td>{euro(sum(rows,r=>r.wages))}</td><td>{euro(sum(rows,r=>r.fees))}</td><td>{euro(sum(rows,r=>r.onlineTips))}</td><td>{euro(sum(rows,r=>r.cashTips))}</td><td>{euro(sum(rows,r=>r.retained))}</td><td>{euro(sum(rows,r=>r.paid))}</td><td>{euro(sum(rows,r=>r.balance))}</td><td /></tr>
@@ -51,11 +55,10 @@ export function MonthlyPayroll({data,user,personal=false,act}) {
     </dialog>}
     {(detail || personal) && <Panel title={'Arbeitszeit und Bargeld · '+month}>
       <TimeMonthChart data={data} employeeId={personal?user.id:detail} month={month} />
-      <DataTable headers={['Schichttag','Bestellung','Bar kassiert','Status']}>{data.orders.filter(o=>o.employeeId===(personal?user.id:detail) && o.payment==='cash' && orderWorkDate(o,shiftIndex).startsWith(month)).map(o=><tr key={o.id}><td>{orderWorkDate(o,shiftIndex)}</td><td>{o.orderNumber}</td><td>{euro(o.amount)}</td><td>{o.status==='delivered'?'Automatisch verrechnet':'Offen · Abzug nach Zustellung'}</td></tr>)}</DataTable>
+      <DataTable headers={['Schichttag','Bestellung','Bar kassiert','Status']}>{payrollData.orders.filter(o=>o.employeeId===(personal?user.id:detail) && o.payment==='cash' && orderWorkDate(o,shiftIndex).startsWith(month)).map(o=><tr key={o.id}><td>{orderWorkDate(o,shiftIndex)}</td><td>{o.orderNumber}</td><td>{euro(o.amount)}</td><td>{o.status==='delivered'?'Automatisch verrechnet':'Offen · Abzug nach Zustellung'}</td></tr>)}</DataTable>
     </Panel>}
     {(personal ? user.role==='driver' : !!detail && data.employees.some(e=>e.id===detail && e.role==='driver')) && <Panel title="Trinkgeld nach Bestellung" subtitle="Nur zugestellte Bestellungen zählen zur Abrechnung. Online-Trinkgeld wird zusätzlich ausgezahlt; Bar-Trinkgeld ist bereits erhalten.">
-      {data.orders.filter(o=>o.employeeId===(personal?user.id:detail) && ['open','delivered'].includes(o.status) && orderWorkDate(o,shiftIndex).startsWith(month)).map(order=><div className="tip-history-entry" key={order.id}><strong>Bestellung {order.orderNumber} · {orderWorkDate(order,shiftIndex)}</strong><small className="muted">{order.status==='delivered'?'Zugestellt':'Offen · noch nicht abgerechnet'}</small><OrderTipEditor order={order} act={act} canEdit={user.role==='chef'} /></div>)}
-      {!data.orders.some(o=>o.employeeId===(personal?user.id:detail) && ['open','delivered'].includes(o.status) && orderWorkDate(o,shiftIndex).startsWith(month)) && <Empty>Keine Bestellungen in diesem Monat.</Empty>}
+      <TipHistory orders={payrollData.orders.filter(o=>o.employeeId===(personal?user.id:detail) && ['open','delivered'].includes(o.status) && orderWorkDate(o,shiftIndex).startsWith(month))} act={act} canEdit={user.role==='chef'} shiftIndex={shiftIndex} />
     </Panel>}
     <Panel title="Erfasste Gehaltszahlungen"><DataTable headers={['Mitarbeiter','Datum','Zahlungsart','Betrag','Notiz']}>{(data.salaryPayments || []).filter(p=>p.month===month && (!personal || p.employeeId===user.id)).map(p=><tr key={p.id}><td>{data.employees.find(e=>e.id===p.employeeId)?.name || 'Mitarbeiter'}</td><td>{day(p.createdAt)}</td><td>{p.method==='cash'?'Bar':'Überweisung'}</td><td>{euro(p.amount)}</td><td>{p.note || '—'}</td></tr>)}</DataTable></Panel>
 
@@ -67,7 +70,7 @@ export function TimeMonthChart({data,employeeId=null,month:given}) {
   const range=periodRange('month',selected),values=[];
   for(let d=range.first;d<range.end;d=shiftDate(d,1))values.push({label:d.slice(8),value:dailyEarnings(data,id,d).hours});
   const max=Math.max(1,...values.map(v=>v.value));
-  return <div className="time-month"><h3>Arbeitszeit im Monat</h3>{!given && <div className="toolbar"><MonthPicker value={month} onChange={setMonth} /><label>Mitarbeiter<select aria-label="Arbeitszeit Mitarbeiter" value={person} onChange={e=>setPerson(e.target.value)}><option value="all">Gesamtes Team</option>{data.employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label></div>}
+  return <div className="time-month"><h3>Arbeitszeit im Monat</h3>{!given && <div className="toolbar"><MonthPicker value={month} onChange={setMonth} /><label>Mitarbeiter<select aria-label="Arbeitszeit Mitarbeiter" value={person} onChange={e=>setPerson(e.target.value)}><option value="all">Gesamtes Team</option>{data.employees.filter(e => e.active !== false && !e.archived).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label></div>}
     <div className="month-bars" aria-label={'Arbeitszeit '+selected}>{values.map(v=><div key={v.label}><span title={formatHours(v.value)} style={{height:Math.max(2,v.value/max*140)+'px'}} /><small>{v.label}</small></div>)}</div>
     <p><strong>{formatHours(sum(values,v=>v.value))}</strong> · {selected} · Schichtbeginn in Berlin</p>
     <details><summary>Tageswerte anzeigen</summary><DataTable headers={['Tag','Arbeitszeit']}>{values.map(v=><tr key={v.label}><td>{v.label+'.'+selected.slice(5)}</td><td>{formatHours(v.value)}</td></tr>)}</DataTable></details>
@@ -89,12 +92,25 @@ function CustomerHistory({orders}) {
   const [open,setOpen]=useState(false);
   return <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>Bestellverlauf</summary>{open && orders.map(o=><details key={o.id}><summary title={o.orderNumber}>{orderReference(o)} · {euro(o.amount)}</summary><OrderDetails order={o} /></details>)}</details>;
 }
+function TipHistory({orders, act, canEdit, shiftIndex}) {
+  const [showAll, setShowAll] = useState(false), [page, setPage] = useState(1);
+  const visible = (showAll ? orders : orders.filter(order => (order.tipOnline || 0) + (order.tipCash || 0) > 0));
+  const slice = visible.slice((page-1)*50, page*50);
+  return <>
+    <div className="row"><button className="text-button" onClick={() => {setShowAll(value => !value); setPage(1);}}>{showAll ? 'Nur Bestellungen mit Trinkgeld' : 'Alle anzeigen'}</button></div>
+    {slice.map(order => <div className="tip-history-entry" key={order.id}><strong>Bestellung {order.orderNumber} · {orderWorkDate(order,shiftIndex)}</strong><small className="muted">{order.status==='delivered'?'Zugestellt':'Offen · noch nicht abgerechnet'}</small><OrderTipEditor order={order} act={act} canEdit={canEdit} chef={canEdit} /></div>)}
+    {!visible.length && <Empty>{showAll ? 'Keine Bestellungen in diesem Monat.' : 'Kein Trinkgeld in diesem Monat.'}</Empty>}
+    {visible.length > 50 && <div className="row"><button className="secondary" disabled={page<=1} onClick={() => setPage(page-1)}>Zurück</button><span>Seite {page}</span><button className="secondary" disabled={page*50>=visible.length} onClick={() => setPage(page+1)}>Mehr laden</button></div>}
+  </>;
+}
 export function Customers({data,act}) {
-  const [sort,setSort]=useState('revenue'),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('all');
-  const search=query.trim().toLocaleLowerCase('de-DE');
-  const rows=customerRows(data.orders).filter(r=>[r.address,...Object.values(r.info)].join(' ').toLocaleLowerCase('de-DE').includes(search) && (statusFilter==='all'||r.status===statusFilter))
-    .sort((a,b)=>sort==='address'?a.address.localeCompare(b.address,'de'):sort==='recent'?a.days-b.days:sort==='inactive'?b.days-a.days:sort==='count'?b.count-a.count:b.revenue-a.revenue);
-  return <Panel title="Kunden" className="customer-directory"><div className="toolbar"><label>Kunden suchen<input type="search" placeholder="Name, Telefon oder Adresse" value={query} onChange={e=>setQuery(e.target.value)} /></label><label>Sortieren<select value={sort} onChange={e=>setSort(e.target.value)}>{[['revenue','Höchster Umsatz'],['count','Meiste Bestellungen'],['recent','Zuletzt bestellt'],['inactive','Längste Bestellpause'],['address','Adresse A–Z']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Status<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">Alle</option>{['Neu','Aktiv','Stammkunde','Gefährdet'].map(s=><option key={s}>{s}</option>)}</select></label></div>
+  const [sort,setSort]=useState('revenue'),[query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState('all'),[page,setPage]=useState(1),[remote,setRemote]=useState(null);
+  useEffect(()=>{
+    const timer=setTimeout(()=>api('customers?q='+encodeURIComponent(query.trim())+'&status='+encodeURIComponent(statusFilter)+'&sort='+encodeURIComponent(sort)+'&page='+page+'&limit=50').then(setRemote).catch(()=>setRemote({customers:[],total:0})),150);
+    return ()=>clearTimeout(timer);
+  },[query,statusFilter,sort,page]);
+  const rows=remote?.customers || [];
+  return <><Title title="Kunden" subtitle="Lieferkunden aus den Bestellungen." /><Panel title="Kunden" className="customer-directory"><div className="toolbar"><label>Kunden suchen<input type="search" placeholder="Name, Telefon oder Adresse" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} /></label><label>Sortieren<select value={sort} onChange={e=>{setSort(e.target.value);setPage(1);}}>{[['revenue','Höchster Umsatz'],['count','Meiste Bestellungen'],['recent','Zuletzt bestellt'],['inactive','Längste Bestellpause'],['address','Adresse A–Z']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Status<select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1);}}><option value="all">Alle</option>{['Neu','Aktiv','Stammkunde','Gefährdet'].map(s=><option key={s}>{s}</option>)}</select></label></div>
     <DataTable headers={['Kunde','Lieferadresse','Bestellungen','Umsatz','Zuletzt','Status']}>{rows.map(r=><tr key={r.key}>
       <td data-label="Kunde"><CustomerContact info={r.info} showNotes={false} />{r.info.number && <small>Kd.-Nr. {r.info.number}</small>}</td>
       <td data-label="Lieferadresse">{r.address}<details><summary>Lieferdetails</summary>{r.info.notes && <p className="order-notes">{r.info.notes}</p>}<div className="order-contact-actions"><NavigationLinks order={r.last} /></div></details></td>
@@ -104,7 +120,8 @@ export function Customers({data,act}) {
       <td data-label="Status">{r.status}{r.status==='Gefährdet' && <button className="text-button" onClick={()=>act('addTask',{text:'Kundenreaktivierung prüfen: '+(r.info.name || r.info.company || '')+' · '+r.address,visibility:'chef'}).catch(()=>{})}>Aufgabe anlegen</button>}</td>
     </tr>)}</DataTable>
     {!rows.length && <Empty>{query || statusFilter!=='all' ? 'Keine passenden Kunden.' : 'Noch keine Kunden vorhanden.'}</Empty>}
-  </Panel>;
+    {remote && remote.total > 50 && <div className="row"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Zurück</button><span>Seite {page} · {remote.total} Kunden</span><button className="secondary" disabled={page*50>=remote.total} onClick={()=>setPage(page+1)}>Mehr laden</button></div>}
+  </Panel></>;
 }
 export function PeriodPicker({mode,setMode,value,setValue,businessDay=false}) {return <div className="toolbar"><div className="segmented">{[['day','Tag'],['week','Woche'],['month','Monat'],['year','Jahr']].map(([v,l])=><button key={v} className={mode===v?'selected':''} onClick={()=>{setMode(v);setValue((businessDay?revenueDate(Date.now()):day(Date.now())).slice(0,v==='year'?4:v==='month'?7:10));}}>{l}</button>)}</div><label>Zeitraum<input aria-label="Zeitraum" type={['day','week'].includes(mode)?'date':mode==='month'?'month':'number'} min={mode==='year'?2000:undefined} max={mode==='year'?2100:undefined} value={value} onChange={e=>{if(e.target.value && (mode!=='year'||/^\d{4}$/.test(e.target.value)))setValue(e.target.value);}} /></label></div>;}
 export function EmployeeCosts({data,user}) {
@@ -113,8 +130,9 @@ export function EmployeeCosts({data,user}) {
   return <><PeriodPicker {...{mode,setMode,value,setValue}} businessDay /><div className="daily-stat-grid">{[['Mitarbeiterkosten',euro(stats.wages)],['Arbeitszeit',formatHours(sum(stats.staff,p=>p.hours))],['Barumsatz',euro(stats.cash)],['Onlineumsatz',euro(stats.online)]].map(([label,v])=><div className="daily-stat" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div><Panel title="Mitarbeiterkosten" subtitle="Stundenlohn und Liefergeld, vor Bargeldabzug. Bereits ausgezahltes Gehalt ist kein zusätzlicher Personalaufwand."><DataTable headers={['Mitarbeiter','Arbeitszeit','Stundenlohn','Liefergeld','Gesamtkosten']}>{stats.staff.map(p=><tr key={p.employeeId}><td>{data.employees.find(e=>e.id===p.employeeId)?.name}</td><td>{formatHours(p.hours)}</td><td>{euro(p.hourlyPay)}</td><td>{euro(p.deliveryPay)}</td><td><strong>{euro(p.gross)}</strong></td></tr>)}</DataTable></Panel><TimeMonthChart data={data} /></>;
 }
 export function RevenueTrend({data}) {
-  const [mode,setMode]=useState('month'),[value,setValue]=useState(()=>revenueDate(Date.now()).slice(0,7)),[selected,setSelected]=useState(null);
-  const user={role:'chef'},stats=periodStats(data,user,mode,value);
+  const [mode,setMode]=useState('month'),[value,setValue]=useState(()=>revenueDate(Date.now()).slice(0,7)),[selected,setSelected]=useState(null),[remote,setRemote]=useState(null);
+  useEffect(()=>{let alive=true;api('revenue-trend?mode='+mode+'&value='+encodeURIComponent(value)).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[mode,value]);
+  const stats=remote || {orders:[],revenue:0,cash:0,online:0,wages:0,actual:0,profit:0,estimatedFood:0,estimatedFixed:0,estimatedCommission:0,byPlatform:[],range:{first:value,end:value}};
   const buckets=[];
   if(mode==='day')for(let i=0;i<24;i++){const h=(i+2)%24;buckets.push({label:String(h).padStart(2,'0')+':00'+(h<2?' (+1)':''),key:String(h),orders:stats.orders.filter(o=>Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',hour:'2-digit',hourCycle:'h23'}).format(new Date(o.createdAt)))===h)});}
   else if(mode==='year')for(let m=1;m<=12;m++){const key=value+'-'+String(m).padStart(2,'0');buckets.push({label:key.slice(5),key,orders:stats.orders.filter(o=>revenueDate(o.createdAt).startsWith(key))});}

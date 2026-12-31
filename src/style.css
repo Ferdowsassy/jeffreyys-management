@@ -191,6 +191,7 @@ p {
   gap: 3px;
   overflow-y: auto;
   flex: 1;
+  box-shadow: inset 0 -12px 12px -12px rgba(0,0,0,.25);
 }
 .nav-item {
   display: flex;
@@ -1021,11 +1022,15 @@ input::placeholder {
 }
 .file-button {
   cursor: pointer;
+  position: relative;
+  overflow: hidden;
 }
 .file-button input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
   opacity: 0;
 }
 .file-button:focus-within {
@@ -1897,3 +1902,26 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .tip-history-entry { padding: 16px 0 0; border-top: 1px solid var(--line); }
 .tip-history-entry > strong, .tip-history-entry > small { display: block; margin: 0 23px 8px; }
 .tip-history-entry .order-tip-editor { border-top: 0; }
+
+.shift-clock small { letter-spacing: 0; font-weight: 400; }
+.history-list, .receipt-cards, .payroll-cards { display: grid; gap: 10px; padding: 0 16px 16px; }
+.history-row, .payroll-card { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.history-edit { display: grid; gap: 8px; margin-top: 8px; }
+.cancelled-orders .history-row { margin: 8px 16px; }
+.panel > dl, .panel > h3, .winorder-details { margin: 16px 23px; }
+.payroll-cards { display: none; }
+.compact-banner { padding-block: 8px; }
+.team-code-form { display: grid; gap: 12px; }
+@media (max-width: 760px) {
+  .toolbar label { display: grid; align-items: stretch; width: 100%; }
+  .toolbar input, .toolbar select { width: 100%; min-width: 0; }
+  .bar-value { display: none; }
+  .payroll-cards { display: grid; }
+  .payroll-month .table-wrap { display: none; }
+  .login-brand { min-height: 0; padding: 16px; }
+  .login-copy { display: none; }
+  .login-footer { display: none; }
+}
+@media (min-width: 761px) {
+  .payroll-cards { display: none; }
+}

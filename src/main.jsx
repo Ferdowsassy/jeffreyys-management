@@ -17,6 +17,8 @@ import {
   Clock,
   Truck,
   Receipt,
+  ReceiptEuro,
+  Contact,
   Database,
   ChefHat,
   ChevronRight,
@@ -163,15 +165,22 @@ function Login({ onLogin, notify }) {
     [selected, setSelected] = useState(null),
     [pin, setPin] = useState(""),
     [master,setMaster]=useState(false),[chefId,setChefId]=useState(""),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api("people")
-      .then((d) => {
-        setPeople(d.people);
-        setDemoMode(d.demo === true);
-      })
-      .catch((e) => notify(e.message));
-  }, []);
+    [busy, setBusy] = useState(false),
+    [needsTeamCode, setNeedsTeamCode] = useState(false),
+    [peopleReady, setPeopleReady] = useState(false),
+    [teamCode, setTeamCode] = useState("");
+  const loadPeople = () => api("people")
+    .then((d) => {
+      setPeople(d.people);
+      setDemoMode(d.demo === true);
+      setNeedsTeamCode(false);
+    })
+    .catch((e) => {
+      if (e.status === 401) setNeedsTeamCode(true);
+      else notify(e.message);
+    })
+    .finally(() => setPeopleReady(true));
+  useEffect(() => { loadPeople(); }, []);
   return (
     <div className="login">
       <div className="login-brand">
@@ -204,7 +213,25 @@ function Login({ onLogin, notify }) {
               : "Deine PIN (4–12 Ziffern), dann geht’s los."
             : "Wähle deinen Namen, um loszulegen."}
         </p>
-        {!selected ? (
+        {!peopleReady ? (
+          <p role="status">Team wird geladen …</p>
+        ) : needsTeamCode ? (
+          <form className="team-code-form" onSubmit={async (event) => {
+            event.preventDefault();
+            setBusy(true);
+            try {
+              const data = await api("team-access", { code: teamCode.trim() });
+              setPeople(data.people);
+              setDemoMode(data.demo === true);
+              setNeedsTeamCode(false);
+            } catch (error) { notify(error.message); }
+            finally { setBusy(false); }
+          }}>
+            <p>Dieses Gerät einmal mit dem Teamcode freischalten. Danach erscheinen die Namen nur auf freigeschalteten Geräten.</p>
+            <label>Teamcode<input value={teamCode} onChange={event => setTeamCode(event.target.value)} autoComplete="off" required /></label>
+            <button className="primary full" disabled={busy}>Gerät freischalten</button>
+          </form>
+        ) : !selected ? (
           <div className="people">
             <label className="people-search">Name finden<input type="search" value={peopleQuery} onChange={event=>setPeopleQuery(event.target.value)} placeholder="Deinen Namen eingeben …" autoComplete="off" /></label>
             {!people.some(person=>person.name.toLocaleLowerCase('de-DE').includes(peopleQuery.trim().toLocaleLowerCase('de-DE'))) && <p role="status">Kein Name gefunden. Suche zurücksetzen oder die Leitung fragen.</p>}
@@ -289,12 +316,12 @@ function Login({ onLogin, notify }) {
     </div>
   );
 }
-const navLabel={Plan:'Stundenplan',Geld:'Lohnabrechnung',Zeiten:'Arbeitszeiten',Tafel:'Küchenübersicht',Schicht:'Meine Schicht',Finanzen:'Kosten & Ausgaben',Daten:'Daten & Export',Gebiete:'Liefergebiete',Analyse:'Betriebsanalyse',Belege:'Meine Belege',Tour:'Meine Tour'};
+const navLabel={Plan:'Stundenplan',Geld:'Lohnabrechnung',Zeiten:'Arbeitszeiten',Tafel:'Küchenübersicht',Schicht:'Meine Schicht',Finanzen:'Kosten & Ausgaben',Daten:'Daten & Export',Gebiete:'Liefergebiete',Analyse:'Analyse & Berichte',Belege:'Meine Belege',Tour:'Meine Tour'};
 const navGroup=label=>['Heute','Tafel','Schicht','Bestellungen','Tour','Belege','Aufgaben'].includes(label)?'TÄGLICHE ARBEIT':['Plan','Zeiten','Meine Arbeitszeiten','Team','Gebiete'].includes(label)?'TEAM & PLANUNG':['Geld','Verdienst','Mein Verdienst','Finanzen','Analyse','Statistik','Kunden','Mein Benzin'].includes(label)?'ZAHLEN & ÜBERSICHT':'EINSTELLUNGEN & KONTO';
 const chefNav = [
-  ["Heute", LayoutDashboard], ["Bestellungen", Truck], ["Aufgaben", ClipboardList],
+  ["Heute", LayoutDashboard], ["Bestellungen", Truck], ["Schicht", Clock], ["Tour", MapPin], ["Aufgaben", ClipboardList],
   ["Plan", CalendarDays], ["Zeiten", Clock], ["Team", Users], ["Gebiete", MapPin],
-  ["Geld", Wallet], ["Finanzen", Settings], ["Analyse", ChartNoAxesCombined], ["Statistik", ChartNoAxesCombined], ["Kunden", Users],
+  ["Geld", Wallet], ["Finanzen", ReceiptEuro], ["Analyse", ChartNoAxesCombined], ["Kunden", Contact],
   ["Einstellungen", Settings], ["Daten", Database],
 ];
 function App() {
@@ -309,6 +336,7 @@ function App() {
   const stateEpoch = useRef(0);
   const ignoreInvalidateUntil = useRef(0);
   const pendingInvalidate = useRef(0);
+  const knownOrders = useRef(null);
   const notify = useCallback((s) => {
     setToast(s);
     setTimeout(() => setToast(""), 6500);
@@ -334,6 +362,24 @@ function App() {
     });
   }, []);
   useEffect(() => {
+    if (!user || !data) return;
+    const count = (data.availableOrders || []).length;
+    if (knownOrders.current !== null && count > knownOrders.current && (user.role === 'chef' || user.role === 'kitchen')) {
+      try {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.frequency.value = 880;
+        gain.gain.value = 0.04;
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start();
+        oscillator.stop(context.currentTime + 0.18);
+      } catch {}
+    }
+    knownOrders.current = count;
+  }, [data?.availableOrders?.length, user?.role]);
+  useEffect(() => {
     if (!user) return;
     const es = new EventSource("/api/events");
     es.onopen = () => setConnected(true);
@@ -345,6 +391,21 @@ function App() {
         return;
       }
       refresh().catch((e) => notify(e.message));
+    });
+    es.addEventListener("locations", (event) => {
+      try {
+        const payload = JSON.parse(event.data || "{}");
+        const byId = new Map((payload.locations || []).map(item => [item.id, item]));
+        setData(current => current ? {...current, employees: current.employees.map(employee => {
+          const next = byId.get(employee.id);
+          if (!next) {
+            if (!employee.location) return employee;
+            const {location, ...rest} = employee;
+            return rest;
+          }
+          return {...employee, location: next.location, returnTrip: next.returnTrip || employee.returnTrip};
+        })} : current);
+      } catch {}
     });
     es.onerror = () => setConnected(false);
     const timer = setInterval(
@@ -542,12 +603,13 @@ function App() {
         </header>
         <main className="content">
           {access && <div className="notice master-access" role="status"><div><strong>Chef-Zugang: {user.name}</strong><p>Angemeldet durch {access.chefName}. Änderungen gelten für dieses Konto und werden protokolliert.</p></div><button className="secondary" onClick={async()=>{try{await api('account/return',{});await refresh();go('Heute');}catch(error){notify(error.message);}}}>Zurück zum Chef-Konto</button></div>}
-          {user.role === "chef" && pendingCorrections > 0 && <div className="notice location-sharing" role="status">
-            <strong>{pendingCorrections} Zeitkorrektur-Anfrage(n) warten auf deine Entscheidung.</strong>
-            <button className="secondary" onClick={() => go("Zeiten")}>Anfragen prüfen</button>
+          {user.role === "chef" && pendingCorrections > 0 && current !== "Zeiten" && <div className="notice location-sharing compact-banner" role="status">
+            <strong>{pendingCorrections} Zeitkorrektur-Anfrage(n)</strong>
+            <button className="secondary" onClick={() => go("Zeiten")}>Prüfen</button>
           </div>}
-          {user.role === "driver" && data.shifts.some(s => s.employeeId === user.id && !s.end) && <div className="notice location-sharing">
-            <div><strong>{locationSharing.tracking ? "Standortfreigabe aktiv" : "Standortfreigabe"}</strong><p role="status">{locationSharing.status}</p><details><summary>Hinweis zum Standort</summary><small>Für laufende Updates die App geöffnet lassen. Geräte können GPS im Hintergrund pausieren.</small></details></div>
+          {user.role === "driver" && data.shifts.some(s => s.employeeId === user.id && !s.end) && <div className="notice location-sharing compact-banner">
+            <strong>{locationSharing.tracking ? "Standort aktiv" : "Standort aus"}</strong>
+            <span role="status">{locationSharing.status}</span>
             <button className="secondary" onClick={locationSharing.toggle}>{locationSharing.tracking ? "Standortfreigabe stoppen" : "Standortfreigabe aktivieren"}</button>
           </div>}
           {demo && (
@@ -585,7 +647,7 @@ function App() {
           ) : current === "Plan" ? (
             <Schedule user={user} data={data} act={act} />
           ) : current === "Analyse" ? (
-            <Analytics data={data} notify={notify} act={act} />
+            <Analytics data={data} notify={notify} act={act} user={user} />
           ) : current === "Aufgaben" ? (
             <>
               <Title
@@ -597,7 +659,7 @@ function App() {
             <DriverFuel data={data} act={act} />
           ) : current === "Mein Verdienst" ? (
             <Driver user={user} data={data} page="Verdienst" act={act} notify={notify} />
-          ) : user.role === "driver" ? (
+          ) : user.role === "driver" || (user.role === "chef" && ["Schicht", "Tour", "Belege"].includes(current)) ? (
             <Driver
               user={user}
               go={go}
@@ -695,7 +757,7 @@ export function Tasks({ data, act }) {
   );
 }
 export function Drivers({ data }) {
-  const drivers = data.employees.filter(e => e.role === "driver" && e.active !== false);
+  const drivers = data.employees.filter(e => e.role === "driver" && e.active !== false && !e.archived);
   return (
     <Panel
       title="Dein Team unterwegs"
@@ -780,7 +842,6 @@ function Dashboard({ user, data, go, act }) {
           Zur Analyse <ArrowUpRight size={17} />
         </button>
       </Title>
-      <HomeShortcuts user={user} data={data} go={go} />
       <div className="metrics">
         <div className="metric featured">
           <span>
@@ -819,6 +880,7 @@ function Dashboard({ user, data, go, act }) {
           </small>
         </div>
       </div>
+      <HomeShortcuts user={user} data={data} go={go} />
       <div className="dashboard-grid">
         <Panel
           title="So läuft dein Tag"
