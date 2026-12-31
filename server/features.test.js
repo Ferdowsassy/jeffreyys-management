@@ -25,7 +25,7 @@ test('employee contact, item validation and schedule editing preserve permission
   assert.deepEqual(after.items,items);
   assert.equal(after.amount,before.amount);
   assert.equal(after.deliveryFee,before.deliveryFee);
-  assert.doesNotMatch(JSON.stringify((await request('/api/state',undefined,kitchen)).body), /Burger|unitPrice/);
+  assert.doesNotMatch(JSON.stringify((await request('/api/state',undefined,kitchen)).body), /unitPrice/);
   res = await act({type:'saveSchedule',employeeId:'samira',date:'2026-10-05',start:'22:00',end:'02:00'});
   const scheduleId = res.body.result.id;
   assert.equal((await act({type:'saveSchedule',id:scheduleId,employeeId:'samira',date:'2026-10-06',start:'21:00',end:'02:00'})).status,200);

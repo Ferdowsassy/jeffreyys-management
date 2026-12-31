@@ -12,7 +12,7 @@ const date=shiftDate(berlinDate(Date.now()),-1);
 await app.locals.store.transact(state=>{
   state.shifts=[];state.orders=[];state.handoffs=[];
   for(const id of ['alex','samira','leo'])state.shifts.push({id:'ux-'+id,employeeId:id,start:date+'T10:00:00Z',end:date+'T11:30:00Z',hourlyRate:16});
-});
+}, {allowOrderRemoval:true});
 app.use(express.static(resolve('dist')));
 const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
 const base='http://127.0.0.1:'+server.address().port;
@@ -21,7 +21,7 @@ const context=await browser.newContext({timezoneId:'Europe/Berlin',viewport:{wid
 await context.route('https://tile.openstreetmap.org/**',r=>r.fulfill({status:204}));
 const page=await context.newPage(), errors=[];
 page.on('pageerror',e=>errors.push(e.message));
-async function nav(name) {name=({Plan:'Stundenplan',Zeiten:'Arbeitszeiten',Analyse:'Betriebsanalyse',Geld:'Lohnabrechnung',Belege:'Meine Belege',Tour:'Meine Tour'})[name] || name;if(await page.getByRole('button',{name:'Menü',exact:true}).isVisible())await page.getByRole('button',{name:'Menü',exact:true}).click();await page.locator('.sidebar').getByRole('button',{name,exact:true}).click();}
+async function nav(name) {name=({Plan:'Stundenplan',Zeiten:'Arbeitszeiten',Analyse:'Analyse & Berichte',Geld:'Lohnabrechnung',Belege:'Meine Belege',Tour:'Meine Tour'})[name] || name;if(await page.getByRole('button',{name:'Menü',exact:true}).isVisible())await page.getByRole('button',{name:'Menü',exact:true}).click();await page.locator('.sidebar').getByRole('button',{name,exact:true}).click();}
 async function login(name,pin) {
   await page.goto(base);await page.getByRole('button',{name:new RegExp(name)}).click();await page.getByLabel('PIN',{exact:true}).fill(pin);await page.getByRole('button',{name:'Anmelden',exact:true}).click();await page.locator('.sidebar').waitFor();
 }
@@ -37,6 +37,7 @@ try {
     }
     await nav(earnings);
     await page.getByLabel('Verdiensttag',{exact:true}).fill(date);
+    if(name==='Alex') await page.getByLabel('Verdienst für',{exact:true}).selectOption('alex');
     await expect(page.locator('.earnings-detail')).toContainText('1 Std. 30 Min.');
     await expect(page.locator('.earnings-detail')).toContainText('24,00');
     await expect(page.getByRole('group',{name:'Verdienst nach Wochentag'}).getByRole('button')).toHaveCount(7);
@@ -56,7 +57,7 @@ try {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.waitForFunction(()=>document.querySelector('.sidebar').getBoundingClientRect().right<=1);
     await page.screenshot({path:evidence+'/earnings-'+name.toLowerCase()+'-mobile.png',fullPage:true});
-    await nav('Statistik');
+    await nav(name==='Alex'?'Geld':'Statistik');
     await page.getByLabel('Verdiensttag',{exact:true}).fill(date);
     await expect(page.locator('.earnings-detail')).toContainText('24,00');
     await page.setViewportSize({width:1440,height:1000});

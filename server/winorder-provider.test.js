@@ -75,7 +75,11 @@ test('a claimed Uber Eats order with no street gets the delivery zone fee when t
   await app.locals.store.transact(s=>importWinorder(s,parse(input)));
   const {id}=app.locals.store.read().orders.find(o=>o.orderNumber==='UBER-TEST');
   const driver=await login('leo','3456');
+  const chef=await login('alex','1234');
   const act=body=>request('/api/action',{id,...body},driver);
+  const imported=app.locals.store.read().orders.find(o=>o.id===id);
+  if (imported.reviewIssues?.length)
+    assert.equal((await request('/api/action',{type:'reviewImportedOrder',id,address:'',city:'',postalCode:imported.postalCode || '81249',amount:imported.amount ?? 31.21,payment:imported.payment || 'online'},chef)).status,200);
   assert.equal((await act({type:'claimOrder'})).status,200);
   const readOrder=()=>app.locals.store.read().orders.find(o=>o.id===id);
   assert.equal(readOrder().deliveryFee,0);
@@ -88,7 +92,6 @@ test('a claimed Uber Eats order with no street gets the delivery zone fee when t
   assert.equal(readOrder().deliveryFee,2.5);
   assert.equal(readOrder().tipOnline,5);
 
-  const chef=await login('alex','1234');
   assert.equal((await request('/api/action',{type:'saveZone',id:'demo-zone-1',postalCode:'80802',name:'Schwabing',fee:4},chef)).status,200);
   assert.equal((await act({...review,amount:32})).status,200);
   assert.equal((await act({type:'delivered'})).status,200);

@@ -27,7 +27,7 @@ async function login(name,pin) {
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();
   await page.locator('.sidebar').waitFor();
 }
-async function nav(name) {name=({Plan:'Stundenplan',Zeiten:'Arbeitszeiten',Analyse:'Betriebsanalyse',Geld:'Lohnabrechnung',Belege:'Meine Belege',Tour:'Meine Tour'})[name] || name;await page.locator('.sidebar').getByRole('button',{name,exact:true}).click();}
+async function nav(name) {name=({Plan:'Stundenplan',Zeiten:'Arbeitszeiten',Analyse:'Analyse & Berichte',Geld:'Lohnabrechnung',Belege:'Meine Belege',Tour:'Meine Tour'})[name] || name;await page.locator('.sidebar').getByRole('button',{name,exact:true}).click();}
 try {
   await login('Alex','1234');
   await nav('Team');
@@ -51,7 +51,8 @@ try {
     await page.getByRole('button',{name:'Nächster Zeitraum'}).click();
   }
   await page.getByText('Artikel einer Bestellung erfassen oder korrigieren').click();
-  await page.getByLabel('Bestellung',{exact:true}).selectOption('demo-order-1');
+  await page.getByLabel('Bestellung suchen',{exact:true}).fill('DEMO-101');
+  await page.getByRole('button',{name:/DEMO-101/}).click();
   await page.getByRole('button',{name:'+ Artikel',exact:true}).click();
   await page.getByLabel('Artikel 1',{exact:true}).fill('Cheeseburger');
   await page.getByLabel('Menge 1',{exact:true}).fill('2');
@@ -121,7 +122,7 @@ try {
   await page.getByLabel('Adressart',{exact:true}).selectOption('true');
   await expect(page.getByRole('button',{name:'+ Artikel',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Beleg übernehmen'}).click();
-  await expect(page.locator('tbody')).toContainText('ITEM-UI');
+  await expect(page.locator('.receipt-cards')).toContainText('ITEM-UI');
   const saved = await (await context.request.get(base + '/api/state')).json();
   expect(saved.orders.find(o => o.orderNumber === 'ITEM-UI').items || []).toEqual([]);
   if (errors.length) throw Error(errors.join('\n'));

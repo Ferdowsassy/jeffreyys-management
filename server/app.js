@@ -1,4 +1,5 @@
 import express from "express";
+import { gzipSync } from "node:zlib";
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { randomBytes,createHash } from "node:crypto";
@@ -11,6 +12,7 @@ import {resolveWinorderAddresses} from './winorder-address.js';
 import {winorderCredentials, authenticateWinorder, parseWinorder, importWinorder} from "./winorder.js";
 import {createWinorderDiagnostics} from './winorder-diagnostics.js';
 import { filterState, action, fail, payroll } from "./domain.js";
+import { listOrders, orderDetails, listCustomers, payrollMonth, earningsWeek, dailyReport, businessReport, revenueTrend, periodReport, exportState } from "./queries.js";
 import {mountPasskeys,mountNotifications} from './workspace-access.js';
 import {payrollPdf} from './payroll-pdf.js';
 import {schedulePdf} from './schedule-pdf.js';
@@ -76,6 +78,22 @@ export async function createApp({
     } catch { res.status(503).json({status:"database unavailable"}); }
   });
   app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    if (req.path === "/api/events") return next();
+    const json = res.json.bind(res);
+    res.json = (body) => {
+      const raw = Buffer.from(JSON.stringify(body));
+      const encoding = String(req.headers["accept-encoding"] || "");
+      if (raw.length > 1024 && /\bgzip\b/.test(encoding) && !res.headersSent) {
+        res.set("Content-Encoding", "gzip");
+        res.set("Vary", "Accept-Encoding");
+        res.type("application/json");
+        return res.send(gzipSync(raw));
+      }
+      return json(body);
+    };
+    next();
+  });
   const jsonBody = express.json({ limit: "8mb" });
   const winorderPaths = ['/sendorder', '/api/integrations/winorder/orders'];
   app.use((req, res, next) => winorderPaths.includes(req.path.replace(/\/$/, '')) ? next() : jsonBody(req, res, next));
@@ -130,6 +148,15 @@ export async function createApp({
       else c.res.write("event: invalidate\ndata: {}\n\n");
     }
   };
+  const publishLocations = () => {
+    const locations = store.read().employees
+      .filter(employee => employee.active && employee.location)
+      .map(employee => ({id: employee.id, location: employee.location, returnTrip: employee.returnTrip || null}));
+    for (const c of clients) {
+      if (!currentSessionUser(c.token)) c.res.end();
+      else c.res.write(`event: locations\ndata: ${JSON.stringify({locations})}\n\n`);
+    }
+  };
   const databasePoll = store.refresh ? setInterval(async () => {
     if (stopping || !clients.size) return;
     try { if (await store.refresh()) invalidate(); }
@@ -157,7 +184,7 @@ export async function createApp({
       demo,
       people: store
         .read()
-        .employees.filter((e) => e.active)
+        .employees.filter((e) => e.active && !e.archived)
         .map(({ id, name, role }) => ({ id, name, role })),
     }),
   );
@@ -366,6 +393,7 @@ export async function createApp({
         routingPending.add(req.user.id);routingHeld = true;
         returnTrip = await prepareReturnTrip(store.read(),req.user,req.body,routingFetch);
       }
+      const allowOrderRemoval = req.body?.type === "reset" || req.body?.type === "clearDemo";
       const result = await store.transact((s) => {
         const current = s.employees.find(
           (e) => e.id === req.user.id && e.active,
@@ -379,7 +407,7 @@ export async function createApp({
         const chefId=readSession(req.token)?.chefId;
         if(chefId && s.audit.at(-1)?.id!==previousAuditId && s.audit.at(-1)?.employeeId===current.id)s.audit.at(-1).performedBy=chefId;
         return result;
-      });
+      }, { allowOrderRemoval });
       const state = store.read(),
         current = state.employees.find((e) => e.id === req.user.id && e.active);
       let revoked = false;
@@ -396,7 +424,8 @@ export async function createApp({
             closeSessionKey(key); revoked = true;
           }
       if (revoked) await persistSessions();
-      invalidate();
+      if (req.body.type === "saveLocation" || req.body.type === "stopLocation") publishLocations();
+      else invalidate();
       const type=req.body.type;
       const event=(type==='requestShiftCorrection' || (type==='clockOut' && result?.pendingCorrectionId))?{roles:['chef'],message:'Eine Zeitkorrektur wartet auf Freigabe.'}
         :type==='reviewShiftCorrection'?{ids:[result?.employeeId],message:'Deine Zeitkorrektur wurde bearbeitet.'}
@@ -419,12 +448,48 @@ export async function createApp({
   app.get("/api/state", (req, res) =>
     res.json(filterState(store.read(), req.user)),
   );
+  app.get("/api/orders", (req, res, next) => {
+    try { res.json(listOrders(store.read(), req.user, req.query)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/orders/:id", (req, res, next) => {
+    try { res.json(orderDetails(store.read(), req.user, req.params.id)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/customers", (req, res, next) => {
+    try { res.json(listCustomers(store.read(), req.user, req.query)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/payroll-month", (req, res, next) => {
+    try { res.json(payrollMonth(store.read(), req.user, req.query.month)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/earnings-week", (req, res, next) => {
+    try { res.json(earningsWeek(store.read(), req.user, req.query.date, req.query.employeeId)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/daily", (req, res, next) => {
+    try { res.json(dailyReport(store.read(), req.user, req.query.date)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/reports", (req, res, next) => {
+    try { res.json(businessReport(store.read(), req.user, req.query)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/revenue-trend", (req, res, next) => {
+    try { res.json(revenueTrend(store.read(), req.user, req.query.mode, req.query.value)); }
+    catch (error) { next(error); }
+  });
+  app.get("/api/period", (req, res, next) => {
+    try { res.json(periodReport(store.read(), req.user, req.query.mode, req.query.value)); }
+    catch (error) { next(error); }
+  });
   app.get("/api/export", (req, res) => {
     if (req.user.role !== "chef")
       return res.status(403).json({ error: "Chef access required" });
     res
       .attachment("jeffreyys-export.json")
-      .json(filterState(store.read(), req.user));
+      .json(exportState(store.read(), filterState, req.user));
   });
   app.post("/api/ai/:kind", async (req, res, next) => {
     try {

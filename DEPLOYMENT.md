@@ -70,6 +70,10 @@ Omit `BOOTSTRAP_NAME` / `BOOTSTRAP_PIN_FILE` for demo mode. An empty MySQL datab
 
 The old JSON file remains only as a private migration backup. The running MySQL application does not read or write it.
 
+## Startup data migration
+
+On startup the app runs an idempotent migration. It never deletes orders. It marks orders whose driver no longer exists as `Gelöschter Mitarbeiter`, copies compact WinOrder fields onto the order, and clears any leftover team access code. Production deploys through the Sync fork on `jeffreysburger/jeffreyys-management`. Do not point a deploy at a different database.
+
 ## Verification
 
 ```sh

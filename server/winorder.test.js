@@ -150,19 +150,19 @@ test('two simultaneous driver claims have one winner and only the winner can fin
   const order=view.orders.find(o=>o.id===id), pay=view.payroll[0];
   assert.equal(order.status,'delivered'); assert.ok(pay.deliveryPay>=2.5); assert.ok(pay.collectedCash>=25.5);
 });
-test('incomplete imports are immediately claimable; assigned drivers can correct them without chef approval', async t => {
+test('incomplete imports stay blocked until details are completed; assigned drivers can correct them without chef approval', async t => {
   const {base, request, login, app} = await fixture(t,{winorder:credentials}), send=sender(base);
   await send(winorderSample('REVIEW',{payment:'unbekannt',amount:''}));
   const chef=await login('alex','1234'), driver=await login('leo','3456'), other=await login('mia','4567'), kitchen=await login('samira','2345');
   const order=app.locals.store.read().orders.find(o=>o.orderNumber==='REVIEW');
   assert.equal(order.status,'available'); assert.equal((await request('/api/state',undefined,driver)).body.availableOrders.length,1);
+  assert.equal((await request('/api/action',{type:'claimOrder',id:order.id},driver)).status,409);
+  assert.equal((await request('/api/action',{type:'reviewImportedOrder',id:order.id,address:'Teststraße 12',postalCode:'80802',city:'München',amount:25.5,payment:'cash'},chef)).status,200);
   assert.equal((await request('/api/action',{type:'claimOrder',id:order.id},driver)).status,200);
   const board=(await request('/api/state',undefined,chef)).body.deliveryBoard.find(o=>o.id===order.id);
   assert.equal(board.driverName,'Leo'); assert.equal(board.employeeId,'leo'); assert.equal(board.status,'open');
-  assert.equal(board.deliveryFee,undefined); assert.equal(board.customerName,'Test Kunde');
+  assert.equal(typeof board.deliveryFee,'number'); assert.equal(board.customerName,'Test Kunde');
   for(const cookie of [driver,other,kitchen])assert.deepEqual((await request('/api/state',undefined,cookie)).body.deliveryBoard,[]);
-  assert.equal((await request('/api/action',{type:'delivered',id:order.id},driver)).status,409);
-  assert.equal((await request('/api/action',{type:'clockOut'},driver)).status,409);
   const correction={type:'reviewImportedOrder',id:order.id,address:'Teststraße 12',postalCode:'80802',city:'München',amount:25.5,payment:'cash'};
   for(const cookie of [other,kitchen])assert.equal((await request('/api/action',correction,cookie)).status,403);
   assert.equal((await request('/api/action',correction,driver)).status,200);
@@ -253,12 +253,15 @@ test('all business order details persist, are shared with the team, and price-on
   for(const cookie of [driver,kitchen]) {
     const queue=(await request('/api/state',undefined,cookie)).body.availableOrders;
     assert.equal(queue[0].customerName,'Erika Mustermann');
-    assert.equal(queue[0].winorderDetails.Customer.BillAddress.Street,'Rechnungsstraße');
-    assert.equal(queue[0].winorderDetails.ArticleList.Article[0].SubArticleList.SubArticle[0].Price,'1.50');
-    assert.equal(queue[0].winorderDetails.AddInfo.DiscountValue,'3.00');
-    assert.equal(queue[0].winorderDetails.AddInfo.Tip,'2.00');
-    assert.equal(queue[0].winorderDetails.ProviderReference,'TEST-PORTAL-100');
-    assert.equal(queue[0].winorderDetails.ServerData,undefined);
+    assert.equal(queue[0].winorderDetails, undefined);
+    assert.equal(queue[0].hasDetails, true);
+    const details=(await request('/api/orders/'+queue[0].id,undefined,cookie)).body;
+    assert.equal(details.winorderDetails.Customer.BillAddress.Street,'Rechnungsstraße');
+    assert.equal(details.winorderDetails.ArticleList.Article[0].SubArticleList.SubArticle[0].Price,'1.50');
+    assert.equal(details.winorderDetails.AddInfo.DiscountValue,'3.00');
+    assert.equal(details.winorderDetails.AddInfo.Tip,'2.00');
+    assert.equal(details.winorderDetails.ProviderReference,'TEST-PORTAL-100');
+    assert.equal(details.winorderDetails.ServerData,undefined);
   }
   sample.OrderList.Order.ArticleList.Article[0].Price='13.00';
   assert.equal((await send()).body.data.updated,1);
@@ -267,7 +270,8 @@ test('all business order details persist, are shared with the team, and price-on
   assert.equal((await request('/api/action',{type:'claimOrder',id:order.id},driver)).status,200);
   const chef=await login('alex','1234');
   const shared=(await request('/api/state',undefined,chef)).body.deliveryBoard.find(o=>o.id===order.id);
-  assert.equal(shared.driverName,'Leo'); assert.equal(shared.winorderDetails.ArticleList.Article[0].Price,'13.00');
+  assert.equal(shared.driverName,'Leo'); assert.equal(shared.winorderDetails, undefined);
+  assert.equal((await request('/api/orders/'+order.id,undefined,chef)).body.winorderDetails.ArticleList.Article[0].Price,'13.00');
   const persisted=JSON.parse(await readFile(dir+'/db.json','utf8')).orders.find(o=>o.id===order.id);
   assert.equal(persisted.winorderDetails.Customer.DeliveryAddress.EMail,'erika@example.com');
   sample.OrderList.Order.ArticleList.Article[0].Price='14.00';

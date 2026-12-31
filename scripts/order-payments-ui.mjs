@@ -39,7 +39,11 @@ try {
   const chef=await login('Alex','1234');
   await nav(chef.page,'Geld');
   const row=chef.page.getByRole('row').filter({has:chef.page.getByRole('button',{name:'Samira',exact:true})});
-  const openPayment=()=>row.getByRole('button',{name:'Auszahlung erfassen',exact:true}).click();
+  const payrollCard=chef.page.locator('.payroll-card').filter({hasText:'Samira'});
+  const openPayment=async()=>{
+    if(await payrollCard.isVisible()) await payrollCard.getByRole('button',{name:'Auszahlung erfassen',exact:true}).click();
+    else await row.getByRole('button',{name:'Auszahlung erfassen',exact:true}).click();
+  };
   const dialog=chef.page.getByRole('dialog',{name:'Gehalt ausgezahlt · Samira',exact:true});
   await openPayment();
   await expect(dialog).toBeInViewport();
@@ -164,7 +168,7 @@ try {
       ArticleList:{Article:[{Count:'1',Price:'0',Comment:'Bitte kurz klingeln'},{Count:'1',Price:'0',Comment:'Deine Bestellnummer: AB123'},{Count:'1',Price:'0',Comment:'Tel. +49 32 211076159 (123 45 678)'}]}}}};
     const sent=await fetch(base+'/sendorder',{method:'POST',headers:{authorization:'Basic '+Buffer.from(credentials.username+':'+credentials.password).toString('base64')},body:JSON.stringify(uber)});
     expect(sent.status).toBe(200);await sent.json();
-    const uberCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:place?'Places-ID: ChIJExamplePlace123':'Uberstraße 12',exact:true})});
+    const uberCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:place?'Adresse unvollständig':'Uberstraße 12',exact:true})});
     await expect(uberCard.getByRole('link',{name:'Anrufen: +49 32 211076159',exact:true})).toBeVisible();
     await expect(uberCard.getByText('AB123',{exact:true})).toBeVisible();
     await expect(uberCard).toContainText('Bitte kurz klingeln');await expect(uberCard).toContainText('Telefon-Zugangscode: 123 45 678');
@@ -180,17 +184,25 @@ try {
     await fits(driver.page);
   }
   console.log('PASS Uber PLZ, portal reference, masked telephone/access code, notes and Places-ID navigation on mobile.');
-  const placeCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:'Places-ID: ChIJExamplePlace123',exact:true})});
-  await placeCard.getByRole('button',{name:'Übernehmen',exact:true}).click();
-  await expect(placeCard).toHaveCount(0);
+  const placeCard=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:'Adresse unvollständig',exact:true})});
+  await expect(placeCard.getByRole('button',{name:'Übernehmen',exact:true})).toBeDisabled();
+  const chefPlace=chef.page.locator('.order-queue-card').filter({has:chef.page.getByRole('heading',{name:'Adresse unvollständig',exact:true})});
+  await chefPlace.getByRole('button',{name:'Angaben ergänzen',exact:true}).click();
+  await chefPlace.getByLabel('Straße & Hausnummer',{exact:true}).fill('Placestraße 12');
+  await chefPlace.getByLabel('PLZ',{exact:true}).fill('80802');
+  await chefPlace.getByLabel('Ort',{exact:true}).fill('München');
+  await chefPlace.getByLabel('Zahlungsart',{exact:true}).selectOption('online');
+  await chefPlace.getByLabel('Gesamtbetrag (€)',{exact:true}).fill('25.50');
+  await chefPlace.getByRole('button',{name:'Angaben speichern',exact:true}).click();
+  const reviewedPlace=driver.page.locator('.order-queue-card').filter({has:driver.page.getByRole('heading',{name:'Placestraße 12',exact:true})});
+  await expect(reviewedPlace.getByRole('button',{name:'Übernehmen',exact:true})).toBeEnabled();
+  await reviewedPlace.getByRole('button',{name:'Übernehmen',exact:true}).click();
+  await expect(reviewedPlace).toHaveCount(0);
   await expect(driver.page.getByText('Bestellung übernommen.',{exact:true})).toBeVisible();
   await expect(driver.page.getByRole('heading',{name:'Verfügbare Bestellungen',exact:true})).toBeVisible();
   await expect(driver.page.getByRole('heading',{name:'Meine Tour',exact:true})).toHaveCount(0);
   await nav(driver.page,'Tour');
   const delivery=driver.page.locator('.delivery-card').filter({hasText:'Bestellung AB123'});
-  await delivery.getByText('Angaben ergänzen',{exact:true}).click();
-  await delivery.getByLabel('PLZ',{exact:true}).fill('80802');
-  await delivery.getByRole('button',{name:'Angaben speichern',exact:true}).click();
   await expect(delivery).toContainText(/Liefergeld\s+2,50/);
   await delivery.getByRole('button',{name:'Zugestellt',exact:true}).click();
   await expect(delivery).toHaveCount(0);
@@ -200,7 +212,7 @@ try {
   await driver.page.getByLabel('Verdiensttag',{exact:true}).fill(orderWorkDate(order,shiftsById(shifts)));
   await expect(driver.page.locator('.earnings-orders li').filter({hasText:'Bestellung AB123'})).toContainText('2,50');
   await fits(driver.page);
-  console.log('PASS a driver can add a PLZ to an Uber order and see its Liefergeld in Verdienst on mobile.');
+  console.log('PASS chef completes an incomplete Uber address before claim and the driver sees its Liefergeld in Verdienst on mobile.');
   if(errors.length)throw new Error(errors.join('\n'));
 } finally {
   await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));

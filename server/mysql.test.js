@@ -27,7 +27,10 @@ test('real MySQL preserves migration, rolls back, survives restart and serialize
   const open = async options => {const s=await createMysqlStore({...config,database}, options);stores.push(s);return s;};
   const original = seed();
   const a = await open({initialState:original});
-  assert.deepEqual(a.read(), original);
+  const loaded = a.read();
+  assert.equal(loaded.orders.length, original.orders.length);
+  assert.equal(loaded.settings.teamAccessCode, undefined);
+  assert.deepEqual(loaded.orders.map(order => order.id), original.orders.map(order => order.id));
   await assert.rejects(open({initialState:original}), /already contains/);
   // A private fuel record shares the transactional MySQL persistence and survives reopening.
   await a.transact(s => s.driverFuel.push({id:'private-fuel',employeeId:'leo',date:'2026-10-01',amount:42.5,liters:25,note:'Private',createdAt:'2026-10-01T12:00:00Z'}));
@@ -53,6 +56,9 @@ test('real MySQL preserves migration, rolls back, survives restart and serialize
   await a.close();
   const reopened = await open();
   assert.deepEqual(reopened.read(), before);
+  const orderIds = reopened.read().orders.map(order => order.id);
+  await assert.rejects(reopened.transact(state => { state.orders = state.orders.slice(0, 1); }), /Refusing to delete order rows/);
+  assert.deepEqual(reopened.read().orders.map(order => order.id), orderIds);
 
   const app = await createApp({database:{...config,database},demo:true});
   stores.push({close: () => app.locals.close()});

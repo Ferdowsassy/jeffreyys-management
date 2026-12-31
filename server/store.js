@@ -1,4 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { migrateState } from "./migrate.js";
 import { readFile, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 export function hashPin(pin) {
@@ -252,6 +253,7 @@ export async function createStore(file, { demo = false, bootstrap } = {}) {
     for (const key of ["employees","orders","shifts","schedule","zones","tasks","handoffs","audit","expenses","salaryPayments","driverFuel","platformDays"])
       if (!Array.isArray(state[key])) throw new Error(`Invalid store: ${key}`);
     if (!state.settings || !state.employees.some(e => e.active && e.role === "chef")) throw new Error("Invalid store: settings or active chef missing");
+    migrateState(state, { demo });
     await persist(state);
     await persistSessions(sessions);
   } catch (e) { await release(); throw e; }
@@ -269,11 +271,16 @@ export async function createStore(file, { demo = false, bootstrap } = {}) {
       return result;
     },
     async close() { if (closed) return queue; closed = true; await queue; await release(); },
-    transact(fn) {
+    transact(fn, { allowOrderRemoval = false } = {}) {
       if (closed) return Promise.reject(new Error("Store closed"));
       const result = queue.then(async () => {
         const next = structuredClone(state);
         const value = await fn(next);
+        migrateState(next, { demo });
+        const before = new Set((state.orders || []).map(order => order.id));
+        const after = new Set((next.orders || []).map(order => order.id));
+        if (!allowOrderRemoval && [...before].some(id => !after.has(id)))
+          throw new Error("Refusing to delete order rows");
         await persist(next);
         state = next;
         return value;

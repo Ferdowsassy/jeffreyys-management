@@ -3,7 +3,7 @@ import {Panel} from './main';
 import {absenceNames, defaultShiftTemplates} from '../shared/schedule';
 
 export function ScheduleEditor({data,editing,defaultDate,act,onClose}) {
-  const employees=data.employees.filter(e=>e.active !== false);
+  const employees=data.employees.filter(e=>e.active !== false && !e.archived);
   const [employeeId,setEmployeeId]=useState(editing?.employeeId || employees[0]?.id || '');
   const [date,setDate]=useState(editing?.date || defaultDate);
   const [start,setStart]=useState(editing?.start || '11:00'), [end,setEnd]=useState(editing?.end || '00:00');

@@ -30,13 +30,18 @@ try {
   for (const page of [driver,kitchen]) await expect(page.locator('.completed-order-returns')).toHaveCount(0);
   const returns=chef.locator('.completed-order-returns');
   await returns.locator('summary').click();
-  await expect(returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true})).toHaveCount(2);
+  await returns.getByLabel('Von').fill('2020-01-01');
+  await expect(returns.getByRole('button',{name:/Bestellung DEMO-/})).toHaveCount(2);
   await returns.getByLabel('Mitarbeiter filtern').selectOption('mia');
-  await expect(returns.getByRole('heading',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  await expect(returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  await returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
   await expect(returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true})).toHaveCount(1);
   await returns.getByLabel('Zugestellte Bestellung suchen').fill('no-match');
   await expect(returns.getByText('Keine passenden zugestellten Bestellungen.')).toBeVisible();
   await returns.getByLabel('Zugestellte Bestellung suchen').fill('DEMO-099');
+  await expect(returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true})).toBeVisible();
+  if (!(await returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true}).count()))
+    await returns.getByRole('button',{name:'Bestellung DEMO-099',exact:true}).click();
   chef.once('dialog',dialog=>dialog.dismiss());
   await returns.getByRole('button',{name:'Zurück zu verfügbaren Bestellungen',exact:true}).click();
   expect(app.locals.store.read().orders.find(o=>o.id==='demo-order-3').status).toBe('delivered');

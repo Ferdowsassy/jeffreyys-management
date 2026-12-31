@@ -51,7 +51,7 @@ try {
     await expect(viewer.page.locator('[data-location-status="leo"]')).toContainText('Live');
     await viewer.page.evaluate(() => {window.firstDriverMap = document.querySelector('.live-driver-map');});
   }
-  await navigate(driver.page,'Plan');
+  await navigate(driver.page,'Stundenplan');
   await expect(driver.page.getByRole('button',{name:'Standortfreigabe stoppen'})).toBeVisible();
   await driver.context.setGeolocation({latitude:48.145,longitude:11.589,accuracy:15});
   for (const viewer of [chef,kitchen]) {
@@ -92,7 +92,7 @@ try {
   await chef.page.clock.setFixedTime(new Date(Date.now() + 135000));
   await chef.page.clock.runFor(6000);
   await expect(marker(chef.page)).toHaveCount(0);
-  await navigate(driver.page,'Schicht');
+  await navigate(driver.page,'Meine Schicht');
   driver.page.once('dialog',dialog => dialog.accept());
   await driver.page.getByRole('button',{name:'Ausstempeln',exact:true}).click();
   await expect(marker(kitchen.page)).toHaveCount(0);

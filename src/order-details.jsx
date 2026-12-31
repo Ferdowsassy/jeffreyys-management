@@ -1,6 +1,6 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {MapPin, Navigation} from 'lucide-react';
-import {Form} from './main';
+import {api, Form} from './main';
 import {customerInfo,orderReference} from './customer-info';
 import {euro} from './finance';
 import {winorderPlaceId} from '../shared/winorder-fields';
@@ -71,7 +71,16 @@ export function CustomerContact({order,info,showNotes=true}) {
 export function OrderDetails({order,act,canCorrect=false,role='chef',showPayment=true}) {
   const [showAll,setShowAll]=useState(false);
   const [error,setError]=useState('');
+  const [loaded,setLoaded]=useState(order);
+  useEffect(()=>{setLoaded(order);},[order]);
+  useEffect(()=>{
+    if (order.source!=='winorder' || order.winorderDetails || !order.hasDetails || !order.id) return;
+    let alive=true;
+    api('orders/'+encodeURIComponent(order.id)).then(full=>{if(alive)setLoaded(full);}).catch(()=>{});
+    return ()=>{alive=false;};
+  },[order.id, order.hasDetails, order.winorderDetails, order.source]);
   if (order.source!=='winorder') return null;
+  order = loaded || order;
   const details=order.winorderDetails;
   const articles=list(details?.ArticleList?.Article);
   return <div className="imported-order-details">
@@ -88,6 +97,7 @@ export function OrderDetails({order,act,canCorrect=false,role='chef',showPayment
         submit="Angaben speichern" onSubmit={async values=>{setError('');try{await act('reviewImportedOrder',{id:order.id,...values,amount:Number(values.amount),...(role==='chef'?{tipOnline:Number(values.tipOnline),tipCash:Number(values.tipCash)}:{})});}catch(e){setError(e.message);}}} />
       {error && <p role="alert">{error}</p>}
     </details>}
+    {order.kitchenReady && <p className="notice">Abholbereit</p>}
     {role!=='driver' && <details className="order-articles" open={role==='kitchen' ? true : undefined}><summary>Bestellte Artikel</summary>
     {articles.length>0 ? <ul className="order-article-list">{articles.map((article,index)=><Article key={index} article={article} />)}</ul>
       : order.articleDescription ? <p className="order-notes">{order.articleDescription}</p> : <p>Keine Artikelangaben übertragen.</p>}
@@ -101,7 +111,7 @@ export function DeliveryBoard({data,user,act}) {
   const orders=(data.deliveryBoard || []).slice().sort((a,b)=>(b.claimedAt || b.createdAt).localeCompare(a.claimedAt || a.createdAt));
   return <section className="delivery-board" aria-label="Lieferübersicht"><h2>Wer liefert welche Bestellung?</h2>
     {!orders.length ? <p>Noch keine Lieferungen übernommen.</p> : <div className="delivery-grid">{orders.map(order=><article className="delivery-board-card" key={order.id}>
-      <h3>{order.driverName}</h3>
+      <h3>{order.driverName || (order.driverRemoved ? 'Gelöschter Mitarbeiter' : 'Nicht zugeordnet')}</h3>
       <p><strong>{order.status==='delivered' ? 'Zugestellt' : 'Unterwegs / übernommen'}</strong>{order.claimedAt ? ' · '+new Date(order.claimedAt).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit'}) : ''}</p>
       <p>{order.address} · {order.postalCode} {order.city}</p>
       <p className="order-reference" title={order.orderNumber}>Bestellung {orderReference(order)}</p>
