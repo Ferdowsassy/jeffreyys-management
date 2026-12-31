@@ -85,6 +85,20 @@ try {
   await page.screenshot({path:evidence + '/lohnabrechnung-selection-after-refresh.png', fullPage:true});
 
   await page.getByRole('button', {name:'Abmelden'}).click();
+  await login(page, 'Samira', '2345');
+  await page.locator('.sidebar').getByRole('button', {name:'Statistik', exact:true}).click();
+  await page.getByRole('button', {name:'Monat', exact:true}).click();
+  await page.getByLabel('Zeitraum', {exact:true}).fill(month);
+  await page.getByLabel('Verdiensttag', {exact:true}).fill(day);
+  await page.getByLabel('Statistiktag').fill(day);
+  await expect(page.getByRole('heading', {name:'Monatsübersicht'})).toBeVisible();
+  await triggerRefresh(page, '/api/period?mode=month');
+  await expect(page.getByRole('button', {name:'Monat', exact:true})).toHaveClass(/selected/);
+  await expect(page.getByLabel('Zeitraum', {exact:true})).toHaveValue(month);
+  await expect(page.getByLabel('Verdiensttag', {exact:true})).toHaveValue(day);
+  await expect(page.getByLabel('Statistiktag')).toHaveValue(day);
+
+  await page.getByRole('button', {name:'Abmelden'}).click();
   await login(page, 'Leo', '3456');
   await page.locator('.sidebar').getByRole('button', {name:'Verdienst', exact:true}).click();
   await expect(page.getByLabel('Abrechnungsmonat', {exact:true})).toBeVisible();

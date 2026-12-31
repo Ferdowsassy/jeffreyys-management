@@ -296,7 +296,7 @@ const navGroup=label=>['Heute','Tafel','Schicht','Bestellungen','Tour','Belege',
 const chefNav = [
   ["Heute", LayoutDashboard], ["Bestellungen", Truck], ["Schicht", Clock], ["Tour", MapPin], ["Aufgaben", ClipboardList],
   ["Plan", CalendarDays], ["Zeiten", Clock], ["Team", Users], ["Gebiete", MapPin],
-  ["Geld", Wallet], ["Finanzen", ReceiptEuro], ["Analyse", ChartNoAxesCombined], ["Kunden", Contact],
+  ["Geld", Wallet], ["Finanzen", ReceiptEuro], ["Analyse", ChartNoAxesCombined], ["Statistik", ChartNoAxesCombined], ["Kunden", Contact],
   ["Einstellungen", Settings], ["Daten", Database],
 ];
 function App() {
