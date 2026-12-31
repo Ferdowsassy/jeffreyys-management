@@ -29,8 +29,8 @@ export default function DailyStatistics({user,data}) {
   const [mode,setMode]=useState('day'),[value,setValue]=useState(()=>berlinDate(Date.now()));
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
   const [remote,setRemote]=useState(null);
-  useEffect(()=>{let alive=true;setRemote(null);api('daily?date='+date).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[date, data]);
-  const stats=remote?.stats;
+  useEffect(()=>{let alive=true;api('daily?date='+date).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[date, data]);
+  const stats=remote?.date===date ? remote.stats : null;
   const self=data.employees.find(e=>e.id===user.id);
   const own=data.monthPayroll?.find(row => row.employeeId === user.id) || (self ? monthlyPayroll(self, data, berlinDate(now).slice(0,7), now) : {retained:0, balance:0});
   const business=user.role==='chef',driver=user.role==='driver';
@@ -40,7 +40,7 @@ export default function DailyStatistics({user,data}) {
     [business ? 'Teamverdienst vor Bargeldabzug' : 'Dein Verdienst vor Bargeldabzug',euro(stats.totalEarnings)],
     ['Ø bestätigte Lieferzeit',stats.averageMinutes===null ? '—' : Math.round(stats.averageMinutes)+' Min.']] : [];
   if(business && stats)metrics.push(['Umsatz erfasster Bestellungen',euro(stats.revenue)],['Barumsatz',euro(stats.cashRevenue)]);
-  const chefDay=business ? remote?.chefDay : null;
+  const chefDay=business && remote?.date===date ? remote.chefDay : null;
   if(driver && stats)metrics.push(['Barzahlungen zugestellter Schichtbestellungen',euro(stats.collectedCash)],
     ['Bargeld bei dir · dieser Monat',euro(own.retained)],['Deine Auszahlung · dieser Monat',euro(own.balance)]);
   else if(driver)metrics.push(['Bargeld bei dir · dieser Monat',euro(own.retained)],['Deine Auszahlung · dieser Monat',euro(own.balance)]);
@@ -61,7 +61,8 @@ export default function DailyStatistics({user,data}) {
 }
 function PeriodSummary({data,user,mode,value}) {
   const [remote,setRemote]=useState(null);
-  useEffect(()=>{let alive=true;api('period?mode='+mode+'&value='+encodeURIComponent(value)).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[mode,value,data]);
-  if (!remote) return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><p role="status">Zeitraum wird geladen …</p></Panel>;
+  const requestKey=mode+':'+value;
+  useEffect(()=>{let alive=true;api('period?mode='+mode+'&value='+encodeURIComponent(value)).then(result=>{if(alive)setRemote({key:requestKey,...result});}).catch(()=>{});return()=>{alive=false;};},[mode,value,data,requestKey]);
+  if (!remote || remote.key!==requestKey) return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><p role="status">Zeitraum wird geladen …</p></Panel>;
   return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><div className="daily-stat-grid">{[['Bestellungen',remote.orders],['Arbeitszeit',formatHours(remote.hours)],['Verdienst vor Bargeldabzug',euro(remote.totalEarnings)],...(user.role==='driver'?[['Barzahlungen',euro(remote.cash)]]:[])].map(([label,v])=><div className="daily-stat" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div></Panel>;
 }

@@ -16,15 +16,15 @@ export default function EarningsWeek({user, data, date, onDateChange}) {
   const choose=value=>{if(value){setSelected(value);onDateChange?.(value);}};
   const monday=shiftDate(current,-((new Date(current+'T12:00:00Z').getUTCDay()+6)%7));
   const employeeId=user.role==='chef' ? (scope==='team'?null:scope) : user.id;
+  const weekKey=monday+':'+(user.role==='chef'?scope:user.id);
   useEffect(() => {
     let alive = true;
-    setRemoteDays(null);
     api('earnings-week?date=' + current + '&employeeId=' + encodeURIComponent(scope === 'team' ? 'team' : (employeeId || 'team')))
-      .then(result => { if (alive) setRemoteDays(result.days); })
-      .catch(() => { if (alive) setRemoteDays(null); });
+      .then(result => { if (alive) setRemoteDays({key:weekKey, days:result.days}); })
+      .catch(() => {});
     return () => { alive = false; };
-  }, [current, scope, employeeId]);
-  const days=remoteDays?.some(day => day.date === current) ? remoteDays : [];
+  }, [current, scope, employeeId, data, weekKey]);
+  const days=remoteDays?.key===weekKey ? remoteDays.days : [];
   const maximum=Math.max(1,...days.map(d=>d.totalEarnings));
   const total=days.reduce((n,d)=>n+Math.round(d.totalEarnings*100),0)/100;
   const chosen=days.find(d=>d.date===current);
