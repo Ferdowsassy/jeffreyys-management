@@ -4,7 +4,6 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
-import {unlockTeam} from './ui-team.mjs';
 
 const dir = await mkdtemp(tmpdir() + '/jeffreyys-location-');
 const evidence = tmpdir() + '/jeffreyys-evidence';
@@ -30,7 +29,6 @@ async function session(name,pin,options = {}) {
     if (response.url().endsWith('/api/action') && response.status() >= 400) responses.push({name,status:response.status(),request:response.request().postDataJSON(),body:await response.json().catch(() => null)});
   });
   await page.goto(base);
-  await unlockTeam(page);
   await page.getByRole('button',{name:new RegExp(name)}).click();
   await page.getByLabel('PIN',{exact:true}).fill(pin);
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();

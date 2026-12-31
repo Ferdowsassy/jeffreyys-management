@@ -1911,7 +1911,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .panel > dl, .panel > h3, .winorder-details { margin: 16px 23px; }
 .payroll-cards { display: none; }
 .compact-banner { padding-block: 8px; }
-.team-code-form { display: grid; gap: 12px; }
 @media (max-width: 760px) {
   .toolbar label { display: grid; align-items: stretch; width: 100%; }
   .toolbar input, .toolbar select { width: 100%; min-width: 0; }

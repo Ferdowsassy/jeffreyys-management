@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import express from 'express';
 import { createApp } from '../server/app.js';
-import { unlockTeam } from './ui-team.mjs';
 
 const dir = await mkdtemp(tmpdir() + '/jeffreyys-production-ui-');
 const evidence = process.env.EVIDENCE_DIR || tmpdir() + '/jeffreyys-evidence';
@@ -26,7 +25,6 @@ page.on('pageerror', (error) => errors.push(error.message));
 
 async function login(name, pin) {
   await page.goto(base);
-  await unlockTeam(page, app.locals.store.read().settings.teamAccessCode);
   await page.getByRole('button', { name: new RegExp(name) }).click();
   await page.getByLabel('PIN', { exact: true }).fill(pin);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();

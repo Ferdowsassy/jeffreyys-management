@@ -4,7 +4,6 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
-import {unlockTeam} from './ui-team.mjs';
 
 const dir=await mkdtemp(tmpdir()+'/jeffreyys-winorder-ui-');
 const credentials={username:'winorder-test',password:'isolated-winorder-test-password-123456'};
@@ -20,7 +19,6 @@ try {
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
-  await unlockTeam(page);
   await page.getByRole('button',{name:/Alex/}).click();
   await page.getByLabel('PIN',{exact:true}).fill('1234');
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();

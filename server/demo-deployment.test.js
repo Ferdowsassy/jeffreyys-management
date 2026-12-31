@@ -40,8 +40,7 @@ test("hosted demo production seeds public accounts and allows reset", async (t) 
   });
 
   const base = `http://127.0.0.1:${server.address().port}`;
-  assert.equal((await fetch(`${base}/api/people`)).status, 401);
-  const people = await (await fetch(`${base}/api/team-access`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "246810" }) })).json();
+  const people = await (await fetch(`${base}/api/people`)).json();
   assert.equal(people.demo, true);
   assert.ok(people.people.some((person) => person.id === "alex"));
 
@@ -114,7 +113,7 @@ test("Hostinger entrypoint boots in DEMO_MODE with HTTPS proxy settings", async 
   const health = await (await fetch(`${base}/healthz`)).json();
   assert.equal(health.status, "ok");
   assert.equal(health.storage, "file");
-  const people = await (await fetch(`${base}/api/team-access`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "246810" }) })).json();
+  const people = await (await fetch(`${base}/api/people`)).json();
   assert.equal(people.demo, true);
 
   const exit = new Promise((resolve) => child.once("exit", resolve));

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import express from 'express';
 import { createApp } from '../server/app.js';
-import { unlockTeam } from './ui-team.mjs';
 const scenario=process.argv[2] || 'all';
 const dir=await mkdtemp(tmpdir()+'/jeffreyys-ui-');
 const evidence=process.env.EVIDENCE_DIR || tmpdir()+'/jeffreyys-evidence';
@@ -20,7 +19,7 @@ await context.tracing.start({screenshots:true,snapshots:true});
 const page=await context.newPage(); const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 async function login(name,pin){
- await page.goto(base); await unlockTeam(page); await page.getByRole('button',{name:new RegExp(name)}).click();
+ await page.goto(base); await page.getByRole('button',{name:new RegExp(name)}).click();
  await page.getByLabel('PIN',{exact:true}).fill(pin);
  await page.getByRole('button',{name:'Anmelden',exact:true}).click();
  await page.locator('.sidebar').waitFor();
@@ -31,7 +30,6 @@ try {
   await page.getByRole('button',{name:'Daten & Export',exact:true}).click();
   page.once('dialog',d=>d.accept('RESET'));
   await page.getByRole('button',{name:'Alles zurücksetzen',exact:true}).click();
-  await unlockTeam(page);
   await expect(page.getByRole('button',{name:/Alex/})).toBeVisible({timeout:3000});
   console.log('PASS reset returns login');
  }

@@ -1,6 +1,5 @@
 import {chromium,expect} from '@playwright/test';
 import {createApp} from '../server/app.js';
-import {unlockTeam} from './ui-team.mjs';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
@@ -22,9 +21,8 @@ const browser=await chromium.launch({headless:true});
 try{
   const page=await browser.newPage(), errors=[], forbidden=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
-  page.on('request',r=>{if((!r.url().startsWith(base+'/') && !/^https:\/\/fonts\./.test(r.url()) && !/^(blob|data):/.test(r.url())) || r.url().includes('/api/ai/receipt') || (r.method()==='POST' && !r.url().endsWith('/api/login') && !r.url().endsWith('/api/team-access') && !r.url().endsWith('/api/receipts/maps')))forbidden.push(r.url());});
+  page.on('request',r=>{if((!r.url().startsWith(base+'/') && !/^https:\/\/fonts\./.test(r.url()) && !/^(blob|data):/.test(r.url())) || r.url().includes('/api/ai/receipt') || (r.method()==='POST' && !r.url().endsWith('/api/login') && !r.url().endsWith('/api/receipts/maps')))forbidden.push(r.url());});
   await page.goto(base);
-  await unlockTeam(page);
   await page.getByRole('button',{name:/Leo/}).click();
   await page.getByLabel('PIN',{exact:true}).fill('3456');
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();

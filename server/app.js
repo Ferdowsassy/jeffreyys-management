@@ -179,27 +179,15 @@ export async function createApp({
   app.get("/api/session", (req, res) =>
     res.json({ user: req.user ? sessionUser(req.user) : null, ...(req.user?accessInfo(req.token):{}) }),
   );
-  const teamCodeFrom = (req) => {
-    const header = req.headers["x-team-code"];
-    const cookie = req.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith("jeffreyys_team="))?.slice("jeffreyys_team=".length);
-    return String(header || cookie || "");
-  };
-  const peoplePayload = () => ({
-    demo,
-    people: store.read().employees.filter((e) => e.active && !e.archived).map(({ id, name, role }) => ({ id, name, role })),
-  });
-  app.post("/api/team-access", (req, res) => {
-    const code = store.read().settings.teamAccessCode;
-    if (!code || req.body?.code !== code) return res.status(401).json({ error: "Teamcode ungültig." });
-    res.cookie("jeffreyys_team", code, { httpOnly: true, sameSite: "strict", secure: secureCookie, maxAge: 180 * 24 * 60 * 60 * 1000, path: "/" });
-    res.json(peoplePayload());
-  });
-  app.get("/api/people", (req, res) => {
-    const code = store.read().settings.teamAccessCode;
-    if (!req.user && teamCodeFrom(req) !== code)
-      return res.status(401).json({ error: "Teamcode erforderlich", needsTeamCode: true, demo });
-    res.json(peoplePayload());
-  });
+  app.get("/api/people", (req, res) =>
+    res.json({
+      demo,
+      people: store
+        .read()
+        .employees.filter((e) => e.active && !e.archived)
+        .map(({ id, name, role }) => ({ id, name, role })),
+    }),
+  );
   const signIn=async(req,res,employee,chef)=>{
     if(req.token)closeSession(req.token);
     const token=randomBytes(32).toString('hex');

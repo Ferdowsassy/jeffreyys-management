@@ -4,7 +4,6 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import express from 'express';
 import {createApp} from '../server/app.js';
-import {unlockTeam} from './ui-team.mjs';
 
 const dir=await mkdtemp(tmpdir()+'/jeffreyys-order-returns-');
 const app=await createApp({demo:true,dataFile:dir+'/state.json'});
@@ -19,7 +18,6 @@ async function login(name,pin) {
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
-  await unlockTeam(page);
   await page.getByRole('button',{name:new RegExp(name)}).click();
   await page.getByLabel('PIN',{exact:true}).fill(pin);
   await page.getByRole('button',{name:'Anmelden',exact:true}).click();

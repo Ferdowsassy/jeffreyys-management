@@ -26,10 +26,10 @@ test('real MySQL preserves migration, rolls back, survives restart and serialize
   });
   const open = async options => {const s=await createMysqlStore({...config,database}, options);stores.push(s);return s;};
   const original = seed();
-  const a = await open({initialState:original, demo:true});
+  const a = await open({initialState:original});
   const loaded = a.read();
   assert.equal(loaded.orders.length, original.orders.length);
-  assert.equal(loaded.settings.teamAccessCode, '246810');
+  assert.equal(loaded.settings.teamAccessCode, undefined);
   assert.deepEqual(loaded.orders.map(order => order.id), original.orders.map(order => order.id));
   await assert.rejects(open({initialState:original}), /already contains/);
   // A private fuel record shares the transactional MySQL persistence and survives reopening.

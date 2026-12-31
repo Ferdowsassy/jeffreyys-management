@@ -8,15 +8,19 @@ import {createStore} from './store.js';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 
-test('team list stays private until the device sends the team code', async t => {
+test('team list is public and hides archived employees', async t => {
   const {request, app} = await fixture(t);
-  const denied = await request('/api/people');
-  assert.equal(denied.status, 401);
-  assert.equal(denied.body.needsTeamCode, true);
-  assert.equal(JSON.stringify(denied.body).includes('Alex'), false);
-  const opened = await request('/api/team-access', {code: app.locals.store.read().settings.teamAccessCode});
-  assert.equal(opened.status, 200);
-  assert.ok(opened.body.people.some(person => person.id === 'alex'));
+  const people = await request('/api/people');
+  assert.equal(people.status, 200);
+  assert.ok(people.body.people.some(person => person.id === 'alex'));
+  assert.deepEqual(Object.keys(people.body.people[0]).sort(), ['id', 'name', 'role']);
+  await app.locals.store.transact(state => {
+    const leo = state.employees.find(employee => employee.id === 'leo');
+    leo.archived = true;
+  });
+  const after = await request('/api/people');
+  assert.equal(after.body.people.some(person => person.id === 'leo'), false);
+  assert.equal(app.locals.store.read().settings.teamAccessCode, undefined);
 });
 
 test('state stays operational, history is paginated, and details load on demand', async t => {
@@ -83,11 +87,13 @@ test('migration marks missing drivers without deleting orders and is safe to rep
   const state = seed();
   state.orders.push({id: 'orphan', employeeId: 'gone', amount: 12, status: 'delivered', createdAt: '2026-01-01T12:00:00.000Z'});
   const count = state.orders.length;
-  assert.equal(migrateState(state, {demo: true}), true);
+  state.settings.teamAccessCode = '246810';
+  assert.equal(migrateState(state), true);
   assert.equal(state.orders.length, count);
   assert.equal(state.orders.find(order => order.id === 'orphan').driverRemoved, true);
   assert.equal(state.orders.find(order => order.id === 'orphan').employeeId, null);
-  assert.equal(migrateState(state, {demo: true}), false);
+  assert.equal(state.settings.teamAccessCode, undefined);
+  assert.equal(migrateState(state), false);
   assert.equal(state.orders.length, count);
 });
 

@@ -1,13 +1,10 @@
-import {randomBytes} from 'node:crypto';
 import {winorderFields} from '../shared/winorder-fields.js';
 
-export const DEMO_TEAM_CODE = '246810';
-
-export function migrateState(state, {demo = false} = {}) {
+export function migrateState(state) {
   let changed = false;
   state.settings ??= {};
-  if (!state.settings.teamAccessCode) {
-    state.settings.teamAccessCode = demo ? DEMO_TEAM_CODE : randomBytes(4).toString('hex');
+  if (state.settings.teamAccessCode) {
+    delete state.settings.teamAccessCode;
     changed = true;
   }
   const ids = new Set((state.employees || []).map(employee => employee.id));

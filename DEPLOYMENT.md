@@ -72,7 +72,7 @@ The old JSON file remains only as a private migration backup. The running MySQL 
 
 ## Startup data migration
 
-On startup the app runs an idempotent migration. It never deletes orders. It adds a team access code when missing, marks orders whose driver no longer exists as `Gelöschter Mitarbeiter`, and copies compact WinOrder fields onto the order. After the first start of this release, open **Einstellungen** and share the team code with staff devices. Production deploys through the Sync fork on `jeffreysburger/jeffreyys-management`. Do not point a deploy at a different database.
+On startup the app runs an idempotent migration. It never deletes orders. It marks orders whose driver no longer exists as `Gelöschter Mitarbeiter`, copies compact WinOrder fields onto the order, and clears any leftover team access code. Production deploys through the Sync fork on `jeffreysburger/jeffreyys-management`. Do not point a deploy at a different database.
 
 ## Verification
 

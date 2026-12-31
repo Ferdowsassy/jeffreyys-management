@@ -165,22 +165,15 @@ function Login({ onLogin, notify }) {
     [selected, setSelected] = useState(null),
     [pin, setPin] = useState(""),
     [master,setMaster]=useState(false),[chefId,setChefId]=useState(""),
-    [busy, setBusy] = useState(false),
-    [needsTeamCode, setNeedsTeamCode] = useState(false),
-    [peopleReady, setPeopleReady] = useState(false),
-    [teamCode, setTeamCode] = useState("");
-  const loadPeople = () => api("people")
-    .then((d) => {
-      setPeople(d.people);
-      setDemoMode(d.demo === true);
-      setNeedsTeamCode(false);
-    })
-    .catch((e) => {
-      if (e.status === 401) setNeedsTeamCode(true);
-      else notify(e.message);
-    })
-    .finally(() => setPeopleReady(true));
-  useEffect(() => { loadPeople(); }, []);
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api("people")
+      .then((d) => {
+        setPeople(d.people);
+        setDemoMode(d.demo === true);
+      })
+      .catch((e) => notify(e.message));
+  }, []);
   return (
     <div className="login">
       <div className="login-brand">
@@ -213,25 +206,7 @@ function Login({ onLogin, notify }) {
               : "Deine PIN (4–12 Ziffern), dann geht’s los."
             : "Wähle deinen Namen, um loszulegen."}
         </p>
-        {!peopleReady ? (
-          <p role="status">Team wird geladen …</p>
-        ) : needsTeamCode ? (
-          <form className="team-code-form" onSubmit={async (event) => {
-            event.preventDefault();
-            setBusy(true);
-            try {
-              const data = await api("team-access", { code: teamCode.trim() });
-              setPeople(data.people);
-              setDemoMode(data.demo === true);
-              setNeedsTeamCode(false);
-            } catch (error) { notify(error.message); }
-            finally { setBusy(false); }
-          }}>
-            <p>Dieses Gerät einmal mit dem Teamcode freischalten. Danach erscheinen die Namen nur auf freigeschalteten Geräten.</p>
-            <label>Teamcode<input value={teamCode} onChange={event => setTeamCode(event.target.value)} autoComplete="off" required /></label>
-            <button className="primary full" disabled={busy}>Gerät freischalten</button>
-          </form>
-        ) : !selected ? (
+        {!selected ? (
           <div className="people">
             <label className="people-search">Name finden<input type="search" value={peopleQuery} onChange={event=>setPeopleQuery(event.target.value)} placeholder="Deinen Namen eingeben …" autoComplete="off" /></label>
             {!people.some(person=>person.name.toLocaleLowerCase('de-DE').includes(peopleQuery.trim().toLocaleLowerCase('de-DE'))) && <p role="status">Kein Name gefunden. Suche zurücksetzen oder die Leitung fragen.</p>}

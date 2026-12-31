@@ -39,8 +39,7 @@ test("authentication never discloses PIN hashes and uses cookie sessions", async
   const { request } = await fixture(t);
   assert.deepEqual((await request("/api/session")).body, { user: null });
   assert.equal((await request("/api/state")).status, 401);
-  assert.equal((await request("/api/people")).status, 401);
-  const people = (await request("/api/team-access", { code: "246810" })).body.people;
+  const people = (await request("/api/people")).body.people;
   assert.equal(people.length, 4);
   assert.deepEqual(Object.keys(people[0]).sort(), ["id", "name", "role"]);
   assert.equal(

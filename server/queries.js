@@ -240,7 +240,6 @@ export function exportState(state, filterState, user) {
   const exported = filterState({...state, orders: state.orders.map(compactOrder)}, user);
   exported.orders = state.orders.map(order => compactOrder(order));
   exported.audit = (state.audit || []).slice(-50);
-  delete exported.settings?.teamAccessCode;
   return exported;
 }
 

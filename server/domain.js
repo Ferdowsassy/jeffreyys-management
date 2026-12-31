@@ -148,7 +148,6 @@ export function filterState(state, user) {
     .map(order => ({...compactOrder(order), driverName: driverLabel(state.employees, order)})) : [];
   s.orders = s.orders.filter(order => isOperationalOrder(order, state)).map(compactOrder);
   if (user.role === 'chef') s.audit = (s.audit || []).slice(-50);
-  delete s.settings.teamAccessCode;
   s.settings.routingConfigured = !!(s.settings.geoapifyApiKey || process.env.GEOAPIFY_API_KEY);
   delete s.settings.geoapifyApiKey;
   delete s.settings.googleMapsBrowserKey;
@@ -160,10 +159,7 @@ export function filterState(state, user) {
   s.expenses = (s.expenses || []).map(({attachment,...expense})=>({...expense,hasAttachment:!!attachment}));
   s.salaryPayments = s.salaryPayments || [];
   s.platformDays = s.platformDays || [];
-  if (user.role === "chef") {
-    s.settings.teamAccessCode = state.settings.teamAccessCode;
-    return s;
-  }
+  if (user.role === "chef") return s;
   s.audit = [];
   s.expenses = [];
   s.platformDays = [];
@@ -916,11 +912,7 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
     case "reset":
       requireRole(user, "chef");
       if (p.confirmation !== "RESET") fail("Type RESET to confirm");
-      {
-        const teamAccessCode = s.settings?.teamAccessCode;
-        Object.assign(s, seed());
-        if (teamAccessCode) s.settings.teamAccessCode = teamAccessCode;
-      }
+      Object.assign(s, seed());
       break;
     case "saveLocation": {
       requireRole(user, "driver", "chef");

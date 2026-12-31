@@ -436,7 +436,7 @@ export function Management({ user, data, page, act, notify, onAccess }) {
         </Panel>
       </>
     );
-  if (page === "Einstellungen") body = <><Panel title="Teamcode" subtitle="Geräte brauchen diesen Code einmal, bevor die Namensliste erscheint. Gib ihn nur an dein Team weiter."><p><strong>{data.settings.teamAccessCode || '—'}</strong></p></Panel><WinOrderSettings data={data} /><StoreSettings data={data} act={act} notify={notify} /></>;
+  if (page === "Einstellungen") body = <><WinOrderSettings data={data} /><StoreSettings data={data} act={act} notify={notify} /></>;
   if (page === "Finanzen")
     body = (<><Expenses data={data} act={act} />
       <PlatformRevenues data={data} act={act} />
