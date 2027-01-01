@@ -78,8 +78,7 @@ test('a claimed Uber Eats order with no street gets the delivery zone fee when t
   const chef=await login('alex','1234');
   const act=body=>request('/api/action',{id,...body},driver);
   const imported=app.locals.store.read().orders.find(o=>o.id===id);
-  if (imported.reviewIssues?.length)
-    assert.equal((await request('/api/action',{type:'reviewImportedOrder',id,address:'',city:'',postalCode:imported.postalCode || '81249',amount:imported.amount ?? 31.21,payment:imported.payment || 'online'},chef)).status,200);
+  assert.ok(imported.reviewIssues?.includes('Lieferadresse ergänzen'));
   assert.equal((await act({type:'claimOrder'})).status,200);
   const readOrder=()=>app.locals.store.read().orders.find(o=>o.id===id);
   assert.equal(readOrder().deliveryFee,0);
@@ -96,6 +95,33 @@ test('a claimed Uber Eats order with no street gets the delivery zone fee when t
   assert.equal((await act({...review,amount:32})).status,200);
   assert.equal((await act({type:'delivered'})).status,200);
   assert.equal(readOrder().deliveryFee,2.5);
+});
+
+test('drivers can claim a Places-ID order, add its address, and the chef can assign another',async t=>{
+  const {app,request,login}=await fixture(t);
+  const first=sample({place:true});
+  first.OrderList.Order.OrderID='UBER-PLACE-CLAIM';
+  const second=sample({place:true});
+  second.OrderList.Order.OrderID='UBER-PLACE-ASSIGN';
+  await app.locals.store.transact(s=>{importWinorder(s,parse(first));importWinorder(s,parse(second));});
+  const claimOrder=app.locals.store.read().orders.find(o=>o.orderNumber==='UBER-PLACE-CLAIM');
+  const assignOrder=app.locals.store.read().orders.find(o=>o.orderNumber==='UBER-PLACE-ASSIGN');
+  assert.match(claimOrder.address,/^Places-ID:/);assert.ok(claimOrder.reviewIssues.includes('Lieferadresse ergänzen'));
+  const driver=await login('leo','3456'), other=await login('mia','4567'), chef=await login('alex','1234');
+  assert.equal((await request('/api/action',{type:'claimOrder',id:claimOrder.id},driver)).status,200);
+  const claimed=app.locals.store.read().orders.find(o=>o.id===claimOrder.id);
+  assert.equal(claimed.employeeId,'leo');assert.equal(claimed.status,'open');assert.match(claimed.address,/^Places-ID:/);
+  const correction={type:'reviewImportedOrder',id:claimOrder.id,address:'Placestraße 12',postalCode:'80802',city:'München',amount:31.21,payment:'online'};
+  assert.equal((await request('/api/action',correction,other)).status,403);
+  assert.equal((await request('/api/action',correction,driver)).status,200);
+  const corrected=app.locals.store.read().orders.find(o=>o.id===claimOrder.id);
+  assert.equal(corrected.address,'Placestraße 12');assert.equal(corrected.postalCode,'80802');assert.equal(corrected.city,'München');
+  assert.deepEqual(corrected.reviewIssues,[]);assert.equal(corrected.employeeId,'leo');
+  assert.equal((await request('/api/action',{type:'claimOrder',id:assignOrder.id,employeeId:'leo'},chef)).status,200);
+  const assigned=app.locals.store.read().orders.find(o=>o.id===assignOrder.id);
+  assert.equal(assigned.employeeId,'leo');assert.equal(assigned.status,'open');assert.match(assigned.address,/^Places-ID:/);
+  assert.equal((await request('/api/action',{type:'reviewImportedOrder',id:assignOrder.id,address:'Zuordnungsstraße 4',postalCode:'80802',city:'München',amount:31.21,payment:'online'},driver)).status,200);
+  assert.equal(app.locals.store.read().orders.find(o=>o.id===assignOrder.id).address,'Zuordnungsstraße 4');
 });
 
 test('existing-record repair fills missing fields without changing reviewed data or historical accounting',()=>{
