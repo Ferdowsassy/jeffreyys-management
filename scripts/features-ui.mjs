@@ -125,6 +125,12 @@ try {
   await expect(page.locator('.receipt-cards')).toContainText('ITEM-UI');
   const saved = await (await context.request.get(base + '/api/state')).json();
   expect(saved.orders.find(o => o.orderNumber === 'ITEM-UI').items || []).toEqual([]);
+  await nav('Tour');
+  const noAddressCard = page.locator('.delivery-card').filter({hasText:'Bestellung ITEM-UI'});
+  await expect(noAddressCard.getByRole('heading',{name:/Ohne Adresse/})).toBeVisible();
+  await expect(noAddressCard.getByText('Adresse fehlt',{exact:true})).toHaveCount(0);
+  await expect(noAddressCard.getByText('Die Lieferadresse fehlt. Bitte Straße, PLZ und Ort eintragen, bevor du zustellst.',{exact:true})).toHaveCount(0);
+  await expect(noAddressCard.getByText('Online bezahlt',{exact:true})).toBeVisible();
   if (errors.length) throw Error(errors.join('\n'));
   console.log('PASS team contact, monthly wages, 90/365-day analysis, articles, schedule edits and kitchen map/own wages; desktop and mobile');
 } catch (error) {

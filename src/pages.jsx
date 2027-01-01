@@ -21,7 +21,7 @@ import { scanReceipt } from "./receipt-ocr";
 import { summarizeItems } from "./order-items";
 import {WinOrderSettings} from './order-queue';
 import {OrderDetails, NavigationLinks} from './order-details';
-import {winorderPlaceId} from '../shared/winorder-fields.js';
+import {deliveryAddressMissing} from './delivery-address.js';
 import {orderReference} from './customer-info';
 import {ScheduleEditor, ShiftTemplateEditor} from './schedule-editor';
 import {absenceNames, scheduleHours} from '../shared/schedule';
@@ -828,7 +828,7 @@ export function Driver({ user, data, page, act, notify, go }) {
         <>
           <div className="delivery-grid">
             {open.map((o, i) => {
-              const addressMissing = !!(o.reviewIssues?.includes('Lieferadresse ergänzen') || winorderPlaceId(o.address) || !o.address?.trim() || !o.city?.trim());
+              const addressMissing = deliveryAddressMissing(o);
               return (
               <Panel
                 key={o.id}
