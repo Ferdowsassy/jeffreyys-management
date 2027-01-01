@@ -202,7 +202,10 @@ try {
   await expect(delivery.getByText('Adresse fehlt',{exact:true})).toBeVisible();
   await expect(delivery.getByText('Die Lieferadresse fehlt. Bitte Straße, PLZ und Ort eintragen, bevor du zustellst.',{exact:true})).toBeVisible();
   await expect(delivery.getByText('Adresse eintragen',{exact:true})).toBeVisible();
+  await expect(delivery.getByLabel('Straße & Hausnummer',{exact:true})).toBeVisible();
   await expect(delivery).not.toContainText('Places-ID:');
+  await expect(driver.page.getByText('Bestellung übernommen.',{exact:true})).toHaveCount(0,{timeout:10000});
+  await delivery.getByText('Adresse eintragen',{exact:true}).scrollIntoViewIfNeeded();
   await delivery.screenshot({path:'/opt/cursor/artifacts/tour_incomplete_address_mobile.png'});
   await delivery.getByLabel('Straße & Hausnummer',{exact:true}).fill('Placestraße 12');
   await delivery.getByLabel('PLZ',{exact:true}).fill('80802');

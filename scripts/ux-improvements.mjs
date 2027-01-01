@@ -32,6 +32,7 @@ try {
     if(name!=='Alex') {
       await expect(page.getByRole('heading',{name:'Meine Arbeitszeiten',exact:true})).toHaveCount(0);
       await nav('Meine Arbeitszeiten');
+      await page.getByLabel('Monat').fill(date.slice(0,7));
       await expect(page.locator('tbody')).toContainText('1 Std. 30 Min.');
       await expect(page.getByRole('button',{name:'Vergessene Schicht melden'})).toBeVisible();
     }
