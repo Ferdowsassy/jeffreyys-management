@@ -150,19 +150,21 @@ test('two simultaneous driver claims have one winner and only the winner can fin
   const order=view.orders.find(o=>o.id===id), pay=view.payroll[0];
   assert.equal(order.status,'delivered'); assert.ok(pay.deliveryPay>=2.5); assert.ok(pay.collectedCash>=25.5);
 });
-test('incomplete imports stay blocked until details are completed; assigned drivers can correct them without chef approval', async t => {
+test('incomplete imports are immediately claimable; assigned drivers can correct them without chef approval', async t => {
   const {base, request, login, app} = await fixture(t,{winorder:credentials}), send=sender(base);
   await send(winorderSample('REVIEW',{payment:'unbekannt',amount:''}));
   const chef=await login('alex','1234'), driver=await login('leo','3456'), other=await login('mia','4567'), kitchen=await login('samira','2345');
   const order=app.locals.store.read().orders.find(o=>o.orderNumber==='REVIEW');
   assert.equal(order.status,'available'); assert.equal((await request('/api/state',undefined,driver)).body.availableOrders.length,1);
-  assert.equal((await request('/api/action',{type:'claimOrder',id:order.id},driver)).status,409);
-  assert.equal((await request('/api/action',{type:'reviewImportedOrder',id:order.id,address:'Teststraße 12',postalCode:'80802',city:'München',amount:25.5,payment:'cash'},chef)).status,200);
+  assert.ok(order.reviewIssues?.length);
+  assert.equal((await request('/api/action',{type:'reviewImportedOrder',id:order.id,address:'Teststraße 12',postalCode:'80802',city:'München',amount:25.5,payment:'cash'},driver)).status,403);
   assert.equal((await request('/api/action',{type:'claimOrder',id:order.id},driver)).status,200);
   const board=(await request('/api/state',undefined,chef)).body.deliveryBoard.find(o=>o.id===order.id);
   assert.equal(board.driverName,'Leo'); assert.equal(board.employeeId,'leo'); assert.equal(board.status,'open');
   assert.equal(typeof board.deliveryFee,'number'); assert.equal(board.customerName,'Test Kunde');
   for(const cookie of [driver,other,kitchen])assert.deepEqual((await request('/api/state',undefined,cookie)).body.deliveryBoard,[]);
+  assert.equal((await request('/api/action',{type:'delivered',id:order.id},driver)).status,409);
+  assert.equal((await request('/api/action',{type:'clockOut'},driver)).status,409);
   const correction={type:'reviewImportedOrder',id:order.id,address:'Teststraße 12',postalCode:'80802',city:'München',amount:25.5,payment:'cash'};
   for(const cookie of [other,kitchen])assert.equal((await request('/api/action',correction,cookie)).status,403);
   assert.equal((await request('/api/action',correction,driver)).status,200);

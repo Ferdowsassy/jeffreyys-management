@@ -87,16 +87,19 @@ export function OrderDetails({order,act,canCorrect=false,role='chef',showPayment
     <CustomerContact order={order} />
     {role==='chef' && showPayment && <p>{order.amount==null ? 'Betrag fehlt' : euro(order.amount)} · {order.payment==='cash' ? 'Bar kassieren' : order.payment==='online' ? 'Bereits bezahlt' : 'Zahlungsart fehlt'}{order.paymentLabel && <> · {order.paymentLabel}</>}</p>}
     {order.reviewIssues?.length>0 && <div className="notice">{order.reviewIssues.join(' · ')}</div>}
-    {canCorrect && act && order.reviewIssues?.length>0 && <details><summary>Angaben ergänzen</summary>
-      <Form initial={{...order,amount:order.amount ?? '',payment:order.payment || '',tipOnline:order.tipOnline || 0,tipCash:order.tipCash || 0}}
+    {canCorrect && act && (order.reviewIssues?.length>0 || winorderPlaceId(order.address) || !order.address?.trim() || !order.city?.trim()) && (()=>{
+      const addressMissing=!!(order.reviewIssues?.includes('Lieferadresse ergänzen') || winorderPlaceId(order.address) || !order.address?.trim() || !order.city?.trim());
+      return <details open={role==='driver'}><summary>{role==='driver' ? (addressMissing ? 'Adresse eintragen' : 'Angaben ergänzen') : 'Angaben ergänzen'}</summary>
+      <Form initial={{...order,address:winorderPlaceId(order.address)?'':(order.address || ''),amount:order.amount ?? '',payment:order.payment || '',tipOnline:order.tipOnline || 0,tipCash:order.tipCash || 0}}
         fields={[{name:'address',label:'Straße & Hausnummer',required:false},{name:'postalCode',label:'PLZ',pattern:'[0-9]{5}'},{name:'city',label:'Ort',required:false},
           {name:'amount',label:'Bestellbetrag ohne Trinkgeld (€)',type:'number',min:0,step:0.01},
           ...(role==='chef' ? [{name:'tipOnline',label:'Online-Trinkgeld (€)',type:'number',min:0,step:0.01},
           {name:'tipCash',label:'Bar-Trinkgeld (€)',type:'number',min:0,step:0.01}] : []),
           {name:'payment',label:'Zahlungsart',options:[{value:'',label:'Bitte wählen'},{value:'cash',label:'Bar kassieren'},{value:'online',label:'Bereits bezahlt'}]}]}
-        submit="Angaben speichern" onSubmit={async values=>{setError('');try{await act('reviewImportedOrder',{id:order.id,...values,amount:Number(values.amount),...(role==='chef'?{tipOnline:Number(values.tipOnline),tipCash:Number(values.tipCash)}:{})});}catch(e){setError(e.message);}}} />
+        submit={role==='driver' && addressMissing ? 'Adresse speichern' : 'Angaben speichern'} onSubmit={async values=>{setError('');try{await act('reviewImportedOrder',{id:order.id,...values,amount:Number(values.amount),...(role==='chef'?{tipOnline:Number(values.tipOnline),tipCash:Number(values.tipCash)}:{})});}catch(e){setError(e.message);}}} />
       {error && <p role="alert">{error}</p>}
-    </details>}
+    </details>;
+    })()}
     {order.kitchenReady && <p className="notice">Abholbereit</p>}
     {role!=='driver' && <details className="order-articles" open={role==='kitchen' ? true : undefined}><summary>Bestellte Artikel</summary>
     {articles.length>0 ? <ul className="order-article-list">{articles.map((article,index)=><Article key={index} article={article} />)}</ul>

@@ -22,6 +22,7 @@ import { scanReceipt } from "./receipt-ocr";
 import { summarizeItems } from "./order-items";
 import {WinOrderSettings} from './order-queue';
 import {OrderDetails, NavigationLinks} from './order-details';
+import {winorderPlaceId} from '../shared/winorder-fields.js';
 import {orderReference} from './customer-info';
 import {ScheduleEditor, ShiftTemplateEditor} from './schedule-editor';
 import {absenceNames, scheduleHours} from '../shared/schedule';
@@ -820,15 +821,17 @@ export function Driver({ user, data, page, act, notify, go }) {
       {page === "Tour" && (
         <>
           <div className="delivery-grid">
-            {open.map((o, i) => (
+            {open.map((o, i) => {
+              const addressMissing = !!(o.reviewIssues?.includes('Lieferadresse ergänzen') || winorderPlaceId(o.address) || !o.address?.trim() || !o.city?.trim());
+              return (
               <Panel
                 key={o.id}
                 className="delivery-card"
-                title={i + 1 + ". " + (o.address || "Ohne Adresse")}
-                subtitle={o.postalCode + " " + (o.city || "")}
+                title={i + 1 + ". " + (addressMissing ? "Adresse unvollständig" : (o.address || "Ohne Adresse"))}
+                subtitle={addressMissing ? "Adresse fehlt · bitte eintragen" : (o.postalCode + " " + (o.city || ""))}
                 action={
-                  <Badge tone={o.payment === "online" ? "green" : "orange"}>
-                    {o.payment === "cash" ? "Bar kassieren" : o.payment==='online' ? "Online bezahlt" : 'Zahlungsart ergänzen'}
+                  <Badge tone={addressMissing || o.payment !== "online" ? "orange" : "green"}>
+                    {addressMissing ? "Adresse fehlt" : o.payment === "cash" ? "Bar kassieren" : o.payment==='online' ? "Online bezahlt" : 'Zahlungsart ergänzen'}
                   </Badge>
                 }
               >
@@ -839,6 +842,7 @@ export function Driver({ user, data, page, act, notify, go }) {
                     {euro(o.deliveryFee)}
                   </small>
                 </div>
+                {addressMissing && <p className="notice">Die Lieferadresse fehlt. Bitte Straße, PLZ und Ort eintragen, bevor du zustellst.</p>}
                 {o.kitchenReady && <p className="notice">Abholbereit</p>}
                 <OrderTipEditor order={o} act={act} canEdit={user.role==='chef' || user.role==='driver'} chef={user.role==='chef'} />
                 {o.source === 'winorder' && <OrderDetails order={o} role="driver" act={act} canCorrect />}
@@ -860,7 +864,8 @@ export function Driver({ user, data, page, act, notify, go }) {
                   <details className="delivery-options"><summary>Weitere Optionen</summary><button className="text-button" onClick={() => act('releaseOrder',{id:o.id}).catch(() => {})}>Bestellung freigeben</button></details>
                 </>}
               </Panel>
-            ))}
+              );
+            })}
           </div>
           {!open.length && <Empty>Alles zugestellt. Gute Fahrt zurück!</Empty>}
           {orders.filter(o => o.status==='delivered' && o.completionSource!=='clockOut' && o.deliveredAt && Date.now()-Date.parse(o.deliveredAt)<120000).map(o => <button key={o.id} className="secondary" onClick={() => act('undoDelivered',{id:o.id}).catch(()=>{})}>Zustellung {orderReference(o)} rückgängig</button>)}
