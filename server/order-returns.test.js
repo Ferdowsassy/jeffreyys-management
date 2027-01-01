@@ -11,8 +11,9 @@ test('chef returns any employee’s delivered order to the queue and another dri
     Object.assign(s.orders.find(o=>o.id===id),{completionSource:'clockOut',claimedAt:new Date().toISOString(),assignedAt:new Date().toISOString(),assignedBy:'alex',tipOnline:3,tipCash:2});
   });
   const before=(await request('/api/state',undefined,chef)).body;
-  const original=before.orders.find(o=>o.id===id) || (await request('/api/orders/'+id,undefined,chef)).body;
+  const original=(await request('/api/orders/'+id,undefined,chef)).body;
   assert.equal(original.id,id);
+  assert.equal(before.orders.some(o=>o.id===id), false);
   for (const cookie of [leo,mia,kitchen]) {
     assert.equal((await request('/api/action',{type:'returnDeliveredOrder',id},cookie)).status,403);
   }

@@ -258,12 +258,20 @@ test('all business order details persist, are shared with the team, and price-on
     assert.equal(queue[0].winorderDetails, undefined);
     assert.equal(queue[0].hasDetails, true);
     const details=(await request('/api/orders/'+queue[0].id,undefined,cookie)).body;
-    assert.equal(details.winorderDetails.Customer.BillAddress.Street,'Rechnungsstraße');
-    assert.equal(details.winorderDetails.ArticleList.Article[0].SubArticleList.SubArticle[0].Price,'1.50');
-    assert.equal(details.winorderDetails.AddInfo.DiscountValue,'3.00');
-    assert.equal(details.winorderDetails.AddInfo.Tip,'2.00');
+    assert.equal(details.winorderDetails.ArticleList.Article[0].ArticleName, 'Cheeseburger');
     assert.equal(details.winorderDetails.ProviderReference,'TEST-PORTAL-100');
     assert.equal(details.winorderDetails.ServerData,undefined);
+    if (cookie === driver) {
+      assert.equal(details.winorderDetails.Customer.BillAddress.Street,'Rechnungsstraße');
+      assert.equal(details.winorderDetails.ArticleList.Article[0].SubArticleList.SubArticle[0].Price,'1.50');
+      assert.equal(details.winorderDetails.AddInfo.DiscountValue,'3.00');
+      assert.equal(details.winorderDetails.AddInfo.Tip,'2.00');
+    } else {
+      assert.equal(details.amount, undefined);
+      assert.equal(details.winorderDetails.Customer.BillAddress.Street, 'Rechnungsstraße');
+      assert.equal(details.winorderDetails.ArticleList.Article[0].Price, undefined);
+      assert.equal(details.winorderDetails.AddInfo.Tip, undefined);
+    }
   }
   sample.OrderList.Order.ArticleList.Article[0].Price='13.00';
   assert.equal((await send()).body.data.updated,1);

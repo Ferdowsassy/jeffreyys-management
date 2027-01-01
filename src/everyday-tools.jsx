@@ -12,6 +12,7 @@ const hints={
   Verdienst:'Mein Lohn, Liefergeld und Abrechnung', 'Mein Verdienst':'Mein Lohn und Abrechnung',
   Belege:'Beleg fotografieren und Bestellungen erfassen', Tour:'Meine Lieferungen und Navigation',
   Daten:'Export und Änderungsprotokoll', Einstellungen:'Restaurant, Adresse und WinOrder',
+  Statistik:'Mitarbeiterkosten, Tageszahlen und Wochenverdienst',
 };
 const normalize=value=>value.toLocaleLowerCase('de-DE').normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/ß/g,'ss');
 

@@ -4,6 +4,7 @@ import {api, Form} from './main';
 import {customerInfo,orderReference} from './customer-info';
 import {euro} from './finance';
 import {winorderPlaceId} from '../shared/winorder-fields';
+import {deliveryAddressMissing} from './delivery-address.js';
 
 const text = value => ['string','number','boolean'].includes(typeof value) ? String(value) : '';
 const list = value => !value ? [] : Array.isArray(value) ? value : [value];
@@ -87,8 +88,8 @@ export function OrderDetails({order,act,canCorrect=false,role='chef',showPayment
     <CustomerContact order={order} />
     {role==='chef' && showPayment && <p>{order.amount==null ? 'Betrag fehlt' : euro(order.amount)} · {order.payment==='cash' ? 'Bar kassieren' : order.payment==='online' ? 'Bereits bezahlt' : 'Zahlungsart fehlt'}{order.paymentLabel && <> · {order.paymentLabel}</>}</p>}
     {order.reviewIssues?.length>0 && <div className="notice">{order.reviewIssues.join(' · ')}</div>}
-    {canCorrect && act && (order.reviewIssues?.length>0 || winorderPlaceId(order.address) || !order.address?.trim() || !order.city?.trim()) && (()=>{
-      const addressMissing=!!(order.reviewIssues?.includes('Lieferadresse ergänzen') || winorderPlaceId(order.address) || !order.address?.trim() || !order.city?.trim());
+    {canCorrect && act && (order.reviewIssues?.length>0 || deliveryAddressMissing(order)) && (()=>{
+      const addressMissing=deliveryAddressMissing(order);
       return <details open={role==='driver'}><summary>{role==='driver' ? (addressMissing ? 'Adresse eintragen' : 'Angaben ergänzen') : 'Angaben ergänzen'}</summary>
       <Form initial={{...order,address:winorderPlaceId(order.address)?'':(order.address || ''),amount:order.amount ?? '',payment:order.payment || '',tipOnline:order.tipOnline || 0,tipCash:order.tipCash || 0}}
         fields={[{name:'address',label:'Straße & Hausnummer',required:false},{name:'postalCode',label:'PLZ',pattern:'[0-9]{5}'},{name:'city',label:'Ort',required:false},

@@ -14,13 +14,26 @@ function visibleOrders(state, user) {
   return state.orders;
 }
 
-function publicListOrder(order, user) {
+const KITCHEN_HIDDEN_KEYS = ['Price', 'Tip', 'Total', 'DiscountValue', 'DiscountPercent', 'PaymentFee', 'DeliverLumpSum', 'PaymentType', 'MinQuantitySurcharge', 'MinOrderValue', 'TransactionID'];
+
+function withoutMoney(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(withoutMoney);
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !KITCHEN_HIDDEN_KEYS.includes(key))
+    .map(([key, entry]) => [key, entry && typeof entry === 'object' ? withoutMoney(entry) : entry]));
+}
+
+function publicListOrder(order, user, {details = false} = {}) {
   const compact = compactOrder(order);
-  if (user.role === 'kitchen') {
-    const {amount, payment, deliveryFee, tipOnline, tipCash, customerPhone, ...rest} = compact;
-    return user.id === order.employeeId ? compact : rest;
-  }
-  return compact;
+  if (user.role !== 'kitchen' || user.id === order.employeeId) return details ? order : compact;
+  const {amount, payment, paymentLabel, deliveryFee, tipOnline, tipCash, ...rest} = compact;
+  const projected = {
+    ...rest,
+    items: (rest.items || []).map(({unitPrice, ...item}) => item),
+  };
+  if (details && order.winorderDetails) projected.winorderDetails = withoutMoney(order.winorderDetails);
+  return projected;
 }
 
 export function listOrders(state, user, query = {}) {
@@ -70,7 +83,11 @@ export function orderDetails(state, user, id) {
   if (user.role === 'driver' && order.employeeId !== user.id && !sharedQueue) fail('Not your record', 403);
   if (user.role === 'kitchen' && order.employeeId && order.employeeId !== user.id && !['available', 'review', 'open', 'delivered'].includes(order.status))
     fail('Not authorized for this action', 403);
-  return {...order, driverName: driverLabel(state.employees, order)};
+  if (user.role !== 'chef' && user.role !== 'driver' && user.role !== 'kitchen') fail('Not authorized for this action', 403);
+  return {
+    ...publicListOrder(order, user, {details: true}),
+    driverName: driverLabel(state.employees, order),
+  };
 }
 
 export function listCustomers(state, user, query = {}) {
@@ -102,7 +119,7 @@ export function payrollMonth(state, user, month) {
   const orders = state.orders.filter(order => {
     if (user.role !== 'chef' && order.employeeId !== user.id) return false;
     return revenueDate(order.createdAt).startsWith(month) || (order.deliveredAt && revenueDate(order.deliveredAt).startsWith(month));
-  }).map(order => compactOrder(order));
+  }).map(order => publicListOrder(order, user));
   return {month, rows, orders, shifts: state.shifts.filter(shift => user.role === 'chef' || shift.employeeId === user.id)};
 }
 
@@ -113,19 +130,45 @@ export function earningsWeek(state, user, date, employeeId) {
   if (scope && user.role !== 'chef' && scope !== user.id) fail('Nur der eigene Verdienst ist verfügbar.', 403);
   const days = Array.from({length: 7}, (_, index) => {
     const key = shiftDate(monday, index);
-    return {date: key, ...dailyEarnings(state, scope, key)};
+    const earnings = dailyEarnings(state, scope, key);
+    return {
+      date: key,
+      ...earnings,
+      paidOrders: earnings.paidOrders.map(order => publicListOrder(order, user)),
+    };
   });
   return {monday, days};
+}
+
+function shiftFeesFor(state, date) {
+  const fees = {};
+  for (const shift of state.shifts || []) {
+    if (berlinDate(shift.start) !== date) continue;
+    const cents = (state.orders || [])
+      .filter(order => order.shiftId === shift.id && order.status === 'delivered')
+      .reduce((sum, order) => sum + Math.round((order.deliveryFee || 0) * 100), 0);
+    fees[shift.id] = cents / 100;
+  }
+  return fees;
 }
 
 export function dailyReport(state, user, date) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail('Ungültiges Datum.');
   const stats = dailyStats(state, user, date);
   const chefDay = user.role === 'chef' ? periodStats(state, user, 'day', date) : null;
+  const visibleStats = user.role === 'kitchen'
+    ? {...stats, paidOrders: undefined, revenue: undefined, cashRevenue: undefined, collectedCash: undefined}
+    : {...stats, paidOrders: undefined};
   return {
     date,
-    stats: {...stats, paidOrders: undefined},
-    chefDay: chefDay ? {...chefDay, orders: undefined} : null,
+    stats: visibleStats,
+    shiftFees: user.role === 'chef' ? shiftFeesFor(state, date) : undefined,
+    chefDay: chefDay ? {
+      ...chefDay,
+      orders: undefined,
+      sales: chefDay.orders.map(order => ({createdAt: order.createdAt, amount: order.amount || 0, status: order.status})),
+      open: chefDay.orders.filter(order => order.status === 'open').length,
+    } : null,
   };
 }
 
@@ -204,17 +247,20 @@ export function periodReport(state, user, mode, value) {
   if (!['day', 'week', 'month', 'year'].includes(mode)) fail('Ungültiger Zeitraum.');
   if (typeof value !== 'string' || !value) fail('Ungültiger Zeitraum.');
   const stats = periodStats(state, user, mode, value);
-  return {
+  const report = {
     range: stats.range,
     orders: stats.orders.length,
-    revenue: stats.revenue,
-    cash: stats.cash,
-    online: stats.online,
     wages: stats.wages,
     hours: stats.staff?.[0]?.hours || 0,
     totalEarnings: stats.staff?.[0]?.totalEarnings || 0,
     staff: user.role === 'chef' ? stats.staff : undefined,
   };
+  if (user.role !== 'kitchen') {
+    report.revenue = stats.revenue;
+    report.cash = stats.cash;
+    report.online = stats.online;
+  }
+  return report;
 }
 
 export function revenueTrend(state, user, mode, value) {

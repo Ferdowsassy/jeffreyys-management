@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {api, Panel} from './main';
 import {euro, formatHours} from './finance';
 import {orderReference} from './customer-info';
-import {berlinDate, shiftDate, dailyEarnings} from '../shared/daily-stats';
+import {berlinDate, shiftDate} from '../shared/daily-stats';
 
 const weekday = date => new Date(date+'T12:00:00Z').toLocaleDateString('de-DE',{weekday:'short',timeZone:'Europe/Berlin'});
 const shortDate = date => date.slice(8)+'.'+date.slice(5,7)+'.';
@@ -16,18 +16,15 @@ export default function EarningsWeek({user, data, date, onDateChange}) {
   const choose=value=>{if(value){setSelected(value);onDateChange?.(value);}};
   const monday=shiftDate(current,-((new Date(current+'T12:00:00Z').getUTCDay()+6)%7));
   const employeeId=user.role==='chef' ? (scope==='team'?null:scope) : user.id;
+  const weekKey=monday+':'+(user.role==='chef'?scope:user.id);
   useEffect(() => {
     let alive = true;
     api('earnings-week?date=' + current + '&employeeId=' + encodeURIComponent(scope === 'team' ? 'team' : (employeeId || 'team')))
-      .then(result => { if (alive) setRemoteDays(result.days); })
-      .catch(() => { if (alive) setRemoteDays(null); });
+      .then(result => { if (alive) setRemoteDays({key:weekKey, days:result.days}); })
+      .catch(() => {});
     return () => { alive = false; };
-  }, [current, scope, employeeId]);
-  const localDays=Array.from({length:7},(_,i)=>{
-    const key=shiftDate(monday,i);
-    return {date:key,...dailyEarnings(data,employeeId,key,now)};
-  });
-  const days=remoteDays?.some(day => day.date === current) ? remoteDays : localDays;
+  }, [current, scope, employeeId, data, weekKey]);
+  const days=remoteDays?.key===weekKey ? remoteDays.days : [];
   const maximum=Math.max(1,...days.map(d=>d.totalEarnings));
   const total=days.reduce((n,d)=>n+Math.round(d.totalEarnings*100),0)/100;
   const chosen=days.find(d=>d.date===current);
@@ -56,7 +53,8 @@ export default function EarningsWeek({user, data, date, onDateChange}) {
       </button>)}
     </div>
     <div className="earnings-detail" aria-live="polite">
-      <h3>{weekday(current)}, {shortDate(current)} · {euro(chosen.totalEarnings)}{chosen.provisional && <small> · Vorläufig</small>}</h3>
+      {!chosen && <p role="status">Verdienst wird geladen …</p>}
+      {chosen && <><h3>{weekday(current)}, {shortDate(current)} · {euro(chosen.totalEarnings)}{chosen.provisional && <small> · Vorläufig</small>}</h3>
       <dl><div><dt>Arbeitszeit</dt><dd>{formatHours(chosen.hours)}</dd></div><div><dt>Lohn</dt><dd>{euro(chosen.wages)}</dd></div><div><dt>Liefergeld</dt><dd>{euro(chosen.fees)}</dd></div>{(chosen.onlineTips>0 || chosen.cashTips>0) && <><div><dt>Online-Trinkgeld</dt><dd>{euro(chosen.onlineTips)}</dd></div><div><dt>Bar-Trinkgeld (erhalten)</dt><dd>{euro(chosen.cashTips)}</dd></div></>}</dl>
       {chosen.totalEarnings===0 && <p className="muted">Für diesen Tag ist noch kein Verdienst erfasst.</p>}
       {chosen.paidOrders.length>0 && <>
@@ -67,6 +65,7 @@ export default function EarningsWeek({user, data, date, onDateChange}) {
             <strong>{euro(order.deliveryFee)}</strong>
           </li>)}
         </ul>
+      </>}
       </>}
     </div>
     <details className="earnings-help"><summary>Wie wird der Verdienst berechnet?</summary><p>Lohn + Liefergeld + Trinkgeld zugestellter Bestellungen, vor Bargeldabzug. Online-Trinkgeld erhöht die Auszahlung; Bar-Trinkgeld ist bereits erhalten. Die gesamte Schicht zählt zum Tag des Einstempelns in Berlin, auch nach Mitternacht. Zugeordnete Lieferungen zählen zum selben Schichttag. Laufende Schichten sind vorläufig; die Auszahlung findest du in der Monatsabrechnung.</p></details>

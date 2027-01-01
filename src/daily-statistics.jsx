@@ -1,12 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import {Panel, Title} from './main';
-import {dailyStats, berlinDate, revenueDate} from '../shared/daily-stats';
+import {berlinDate, revenueDate} from '../shared/daily-stats';
 import {api} from './main';
 import {monthlyPayroll} from '../shared/accounting';
 import {euro, formatHours} from './finance';
 import EarningsWeek from './earnings-week';
 import {EmployeeCosts,PeriodPicker,PlatformBreakdown} from './operations';
-import {periodStats} from '../shared/accounting';
 
 function Bars({title, values}) {
   const maximum=Math.max(1,...values.map(v=>v.value));
@@ -31,19 +30,20 @@ export default function DailyStatistics({user,data}) {
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
   const [remote,setRemote]=useState(null);
   useEffect(()=>{let alive=true;api('daily?date='+date).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[date, data]);
-  const stats=remote?.stats || dailyStats(data,user,date,now);
+  const stats=remote?.date===date ? remote.stats : null;
   const self=data.employees.find(e=>e.id===user.id);
   const own=data.monthPayroll?.find(row => row.employeeId === user.id) || (self ? monthlyPayroll(self, data, berlinDate(now).slice(0,7), now) : {retained:0, balance:0});
   const business=user.role==='chef',driver=user.role==='driver';
-  const metrics=[['Erfasste Bestellungen',stats.orders],['Am gewählten Tag zugestellt',stats.completed],
+  const metrics=stats ? [['Erfasste Bestellungen',stats.orders],['Am gewählten Tag zugestellt',stats.completed],
     ['Automatisch beim Ausstempeln geschlossen',stats.automatic],['Jetzt offene Lieferungen',stats.open],
     [business ? 'Arbeitsstunden · Team' : 'Deine Arbeitsstunden',formatHours(stats.hours)],
     [business ? 'Teamverdienst vor Bargeldabzug' : 'Dein Verdienst vor Bargeldabzug',euro(stats.totalEarnings)],
-    ['Ø bestätigte Lieferzeit',stats.averageMinutes===null ? '—' : Math.round(stats.averageMinutes)+' Min.']];
-  if(business)metrics.push(['Umsatz erfasster Bestellungen',euro(stats.revenue)],['Barumsatz',euro(stats.cashRevenue)]);
-  const chefDay=business ? (remote?.chefDay || periodStats(data,user,'day',date,now)) : null;
-  if(driver)metrics.push(['Barzahlungen zugestellter Schichtbestellungen',euro(stats.collectedCash)],
+    ['Ø bestätigte Lieferzeit',stats.averageMinutes===null ? '—' : Math.round(stats.averageMinutes)+' Min.']] : [];
+  if(business && stats)metrics.push(['Umsatz erfasster Bestellungen',euro(stats.revenue)],['Barumsatz',euro(stats.cashRevenue)]);
+  const chefDay=business && remote?.date===date ? remote.chefDay : null;
+  if(driver && stats)metrics.push(['Barzahlungen zugestellter Schichtbestellungen',euro(stats.collectedCash)],
     ['Bargeld bei dir · dieser Monat',euro(own.retained)],['Deine Auszahlung · dieser Monat',euro(own.balance)]);
+  else if(driver)metrics.push(['Bargeld bei dir · dieser Monat',euro(own.retained)],['Deine Auszahlung · dieser Monat',euro(own.balance)]);
   return <>
     <Title title="Dein Tag in Zahlen." subtitle={driver ? 'Deine Lieferungen und dein Verdienst.' : business ? 'Täglicher Überblick für deinen Betrieb.' : 'Küchenüberblick und dein persönlicher Verdienst.'} />
     {!business && <p className="muted">Standard ist der heutige Tag.</p>}
@@ -51,19 +51,18 @@ export default function DailyStatistics({user,data}) {
     {!business && <><PeriodPicker {...{mode,setMode,value,setValue}} />{mode!=='day' && <PeriodSummary data={data} user={user} mode={mode} value={value} />}</>}
     <EarningsWeek user={user} data={data} date={date} onDateChange={setDate} />
     <div className="toolbar"><label>Statistiktag <input type="date" value={date} max={berlinDate(now)} onChange={e=>{if(e.target.value)setDate(e.target.value);}} /></label><span>{business?'Umsatztag: 02:00 bis 02:00 · Berlin':'Zeitzone: Berlin'}</span></div>
+    {!stats && <p role="status">Tageszahlen werden geladen …</p>}
     <div className="daily-stat-grid">{metrics.map(([label,value])=><div className="daily-stat" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
     {chefDay && <Panel title="Umsatz nach Plattform"><PlatformBreakdown rows={chefDay.byPlatform} /></Panel>}
     <details className="earnings-help"><summary>Details zu den Tageszahlen</summary><p className="muted">Arbeitszeit, Lohn und Liefergeld zählen vollständig zum Berliner Tag des Schichtbeginns, auch nach Mitternacht. Laufende Schichten sind vorläufig. {business?'Bestell-, Zustell- und Umsatzwerte vor 02:00 zählen zum Vortag (Berlin).':'Bestell- und Zustellzahlen verwenden den tatsächlichen Kalendertag.'} Automatische Abschlüsse zählen als zugestellt, werden aus der durchschnittlichen Lieferzeit ausgenommen.</p></details>
-    <Bars title="Erfasste Bestellungen nach Uhrzeit" values={stats.hourly} />
-    <Bars title="Erfasste Bestellungen · letzte 7 Tage bis zum gewählten Tag" values={stats.weekly} />
+    {stats && <><Bars title="Erfasste Bestellungen nach Uhrzeit" values={stats.hourly} />
+    <Bars title="Erfasste Bestellungen · letzte 7 Tage bis zum gewählten Tag" values={stats.weekly} /></>}
   </>;
 }
 function PeriodSummary({data,user,mode,value}) {
   const [remote,setRemote]=useState(null);
-  useEffect(()=>{let alive=true;api('period?mode='+mode+'&value='+encodeURIComponent(value)).then(result=>{if(alive)setRemote(result);}).catch(()=>{});return()=>{alive=false;};},[mode,value,data]);
-  const stats=remote || periodStats(data,user,mode,value);
-  const orders=remote ? remote.orders : stats.orders.length;
-  const hours=remote ? remote.hours : stats.staff[0]?.hours || 0;
-  const earnings=remote ? remote.totalEarnings : stats.staff[0]?.totalEarnings || 0;
-  return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><div className="daily-stat-grid">{[['Bestellungen',orders],['Arbeitszeit',formatHours(hours)],['Verdienst vor Bargeldabzug',euro(earnings)],...(user.role==='driver'?[['Barzahlungen',euro(stats.cash)]]:[])].map(([label,v])=><div className="daily-stat" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div></Panel>;
+  const requestKey=mode+':'+value;
+  useEffect(()=>{let alive=true;api('period?mode='+mode+'&value='+encodeURIComponent(value)).then(result=>{if(alive)setRemote({key:requestKey,...result});}).catch(()=>{});return()=>{alive=false;};},[mode,value,data,requestKey]);
+  if (!remote || remote.key!==requestKey) return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><p role="status">Zeitraum wird geladen …</p></Panel>;
+  return <Panel title={mode==='year'?'Jahresübersicht':mode==='week'?'Wochenübersicht':'Monatsübersicht'} subtitle={value}><div className="daily-stat-grid">{[['Bestellungen',remote.orders],['Arbeitszeit',formatHours(remote.hours)],['Verdienst vor Bargeldabzug',euro(remote.totalEarnings)],...(user.role==='driver'?[['Barzahlungen',euro(remote.cash)]]:[])].map(([label,v])=><div className="daily-stat" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div></Panel>;
 }
