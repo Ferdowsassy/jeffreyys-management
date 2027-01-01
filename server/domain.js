@@ -411,7 +411,6 @@ export function action(s, user, p, { minPinLength = 4, returnTrip } = {}) {
       requireRole(user, 'driver', 'chef');
       result = lookup(s.orders, p.id);
       if (!(result.status==='available' || (result.source==='winorder' && result.status==='review')) || result.employeeId) fail('Diese Bestellung wurde bereits übernommen oder abgeschlossen.', 409);
-      if (result.reviewIssues?.length) fail('Bitte zuerst die fehlenden Angaben ergänzen.', 409);
       const driverId = user.role === 'chef' ? (p.employeeId ? text(p.employeeId, 'Fahrer') : user.id) : user.id;
       const driver = lookup(s.employees, driverId);
       const selfChef = user.role === 'chef' && driver.id === user.id && driver.role === 'chef';

@@ -69,7 +69,7 @@ export function OrderQueue({user, data, act}) {
               {!onDuty.length && <option value="">Kein Fahrer im Dienst</option>}
               {onDuty.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select></label>}
-            <button className="primary" disabled={!!claiming || incomplete || (chef ? !onDuty.length : !active)} onClick={() => claim(order)}>{claiming===order.id ? (chef ? 'Wird zugeordnet …' : 'Wird übernommen …') : chef ? 'Fahrer zuordnen' : 'Übernehmen'}</button>
+            <button className="primary" disabled={!!claiming || (chef ? !onDuty.length : !active)} onClick={() => claim(order)}>{claiming===order.id ? (chef ? 'Wird zugeordnet …' : 'Wird übernommen …') : chef ? 'Fahrer zuordnen' : 'Übernehmen'}</button>
           </div>}
           {chef && !incomplete && <button className="text-button" onClick={() => setEditing(order.id)}>Angaben bearbeiten</button>}
           {chef && <CancelOrder order={order} act={act} />}
